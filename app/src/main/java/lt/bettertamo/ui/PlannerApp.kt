@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.net.toUri
+import kotlinx.coroutines.flow.drop
 import lt.bettertamo.data.*
 import java.time.YearMonth
 import java.time.LocalDate
@@ -292,7 +293,7 @@ private fun TimetableScreen(date: LocalDate, state: PlannerState, selectDate: (L
     val currentDate by rememberUpdatedState(date)
     val currentSelect by rememberUpdatedState(selectDate)
     LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.collect { page -> if (page != dayPage(currentDate)) currentSelect(pageDay(page)) }
+        snapshotFlow { pager.settledPage }.drop(1).collect { page -> if (page != dayPage(currentDate)) currentSelect(pageDay(page)) }
     }
     LaunchedEffect(date) {
         val target = dayPage(date)
