@@ -156,7 +156,8 @@ fun MessagesScreen(open: (String) -> Unit) {
             }
             ReadStatus("messages", showProgress = false) { vm.loadMessages(folder, query, true) }
             PullToRefreshBox(isRefreshing = "messages" in loading, onRefresh = { vm.loadMessages(folder, query, true) }, modifier = Modifier.weight(1f).fillMaxWidth()) {
-                LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listTopAnchor()
                     if (complete && shown.isEmpty()) item {
                         EmptyPanel(Icons.Outlined.Inbox, if (query.isNotEmpty()) "Nieko nerasta" else "Pranešimų nėra", if (query.isNotEmpty()) "Pabandyk kitą paieškos žodį." else "Šiame aplanke pranešimų nėra.")
                     }
