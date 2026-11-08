@@ -52,7 +52,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.net.toUri
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import lt.bettertamo.data.*
 import java.time.YearMonth
 import java.time.LocalDate
@@ -126,10 +128,13 @@ private fun PlannerContent(state: PlannerState, vm: PlannerViewModel) {
     var editingEvent by rememberSaveable { mutableStateOf<String?>(null) }
     var eventGap by rememberSaveable { mutableStateOf<String?>(null) }
     var pageStack by rememberSaveable { mutableStateOf("") }
+    var returnTo by rememberSaveable { mutableStateOf<Triple<Int, String, String>?>(null) }
+    var pendingEntry by remember { mutableStateOf<DiaryEntry?>(null) }
+    val tabState = rememberSaveableStateHolder()
     val pages = pageStack.split("\n").filter { it.isNotEmpty() }
     val page = pages.lastOrNull()
     fun open(next: String) { pageStack = (pages + next).joinToString("\n") }
-    fun closePage() { pageStack = pages.dropLast(1).joinToString("\n") }
+    fun closePage() { page?.let(tabState::removeState); pageStack = pages.dropLast(1).joinToString("\n") }
     val unread by vm.unreadMessages.collectAsStateWithLifecycle()
     RefreshOnResume(Unit) { vm.loadUnread() }
     val day = LocalDate.parse(selectedDate)
@@ -137,15 +142,37 @@ private fun PlannerContent(state: PlannerState, vm: PlannerViewModel) {
     val openTab by vm.openTab.collectAsStateWithLifecycle()
     LaunchedEffect(openTab) {
         openTab?.let {
-            tab = it; pageStack = ""
+            tab = it; pageStack = ""; returnTo = null
             vm.openTab.value = null
         }
     }
-    val tabState = rememberSaveableStateHolder()
+    LaunchedEffect(pendingEntry) {
+        val entry = pendingEntry ?: return@LaunchedEffect
+        val settled = combine(vm.school, vm.loading, vm.readErrors) { data, loading, errors ->
+            data to ("week" in errors || ("week" !in loading && mondayOf(entry.date) in data.loadedWeeks))
+        }.first { it.second }.first
+        entryLesson(entry, settled.lessons)?.let { lesson ->
+            selectedDate = lesson.date.toString()
+            lessonSheet = lesson.key
+        }
+        pendingEntry = null
+    }
     val wideNavigation = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() >= 600.dp }
     val titles = listOf("Tvarkaraštis", "Namų darbai", "Įvykiai", "Pranešimai", "Pažymiai")
     val icons = listOf(Icons.Outlined.CalendarMonth, Icons.AutoMirrored.Outlined.Assignment, Icons.Outlined.Notifications, Icons.Outlined.MailOutline, Icons.Outlined.School)
-    fun selectTab(index: Int) { tab = index; pageStack = "" }
+    fun selectTab(index: Int) {
+        pages.forEach(tabState::removeState)
+        returnTo = null; pendingEntry = null
+        tab = index; pageStack = ""
+    }
+    fun jumpToDay(date: LocalDate) {
+        returnTo = Triple(tab, pageStack, selectedDate)
+        selectedDate = date.toString(); tab = 0; pageStack = ""
+    }
+    fun openEntry(entry: DiaryEntry) {
+        pendingEntry = entry
+        jumpToDay(entry.date)
+    }
 
     fun openRule(subject: String, id: String? = null, lessonId: String? = null) {
         editingSubject = subject
@@ -155,12 +182,17 @@ private fun PlannerContent(state: PlannerState, vm: PlannerViewModel) {
     fun openSubject(name: String) { open("subject:$name") }
 
     fun back() {
+        val origin = returnTo
         when {
             page != null -> closePage()
+            origin != null -> {
+                returnTo = null; pendingEntry = null
+                tab = origin.first; pageStack = origin.second; selectedDate = origin.third
+            }
             else -> tab = 0
         }
     }
-    BackHandler(tab != 0 || page != null) { back() }
+    BackHandler(tab != 0 || page != null || returnTo != null) { back() }
     Scaffold(
         topBar = { Spacer(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer).windowInsetsTopHeight(WindowInsets.statusBars)) },
         bottomBar = {
@@ -194,13 +226,15 @@ private fun PlannerContent(state: PlannerState, vm: PlannerViewModel) {
                                 ScreenHeader("Mano pamokos", ::closePage)
                                 PersonalizationScreen(state, onRule = { openRule(it.subjectId, it.id) }, onNewRule = { openRule(it) }, onEvent = { editingEvent = it })
                             }
-                            page == "upcoming" -> UpcomingScreen(::closePage) { date -> selectedDate = date.toString(); tab = 0; pageStack = "" }
+                            page == "upcoming" -> UpcomingScreen(::closePage, ::jumpToDay)
                             page == "history" -> LessonHistoryScreen(state, ::closePage)
                             page == "schedule" -> WeekScheduleScreen(state, ::closePage)
-                            page?.startsWith("subject:") == true -> Column {
-                                ScreenHeader("Dalykas", ::closePage)
-                                SubjectDetailScreen(page.removePrefix("subject:"), { date -> selectedDate = date.toString(); tab = 0; pageStack = "" }) { lesson ->
-                                    openRule(lesson.subjectId, resolveSubject(lesson, state.rules).rule?.id, lesson.id)
+                            page?.startsWith("subject:") == true -> tabState.SaveableStateProvider(page) {
+                                Column {
+                                    ScreenHeader("Dalykas", ::closePage)
+                                    SubjectDetailScreen(page.removePrefix("subject:"), ::jumpToDay, ::openEntry) { lesson ->
+                                        openRule(lesson.subjectId, resolveSubject(lesson, state.rules).rule?.id, lesson.id)
+                                    }
                                 }
                             }
                             page?.startsWith("message:") == true -> MessageScreen(page.removePrefix("message:"), ::closePage, ::open)
@@ -212,11 +246,11 @@ private fun PlannerContent(state: PlannerState, vm: PlannerViewModel) {
                             }
                             else -> tabState.SaveableStateProvider(tab) {
                                 when (tab) {
-                                    0 -> TimetableScreen(day, state, { selectedDate = it.toString() }, { lessonSheet = it }, { eventDetail = it }, { gap -> eventGap = "${gap.start}|${gap.end}|${gap.slot ?: 0}"; editingEvent = "new" })
+                                    0 -> TimetableScreen(day, state, { selectedDate = it.toString(); pendingEntry = null }, { lessonSheet = it }, { eventDetail = it }, { gap -> eventGap = "${gap.start}|${gap.end}|${gap.slot ?: 0}"; editingEvent = "new" })
                                     1 -> HomeworkScreen(state, vm::toggleHomework)
-                                    2 -> EventsScreen()
+                                    2 -> EventsScreen(::openEntry)
                                     3 -> MessagesScreen(::open)
-                                    4 -> LiveGradesScreen(::openSubject)
+                                    4 -> LiveGradesScreen(::openSubject, ::openEntry)
                                 }
                             }
                         }

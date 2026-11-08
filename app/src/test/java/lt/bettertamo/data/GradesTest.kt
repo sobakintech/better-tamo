@@ -95,11 +95,52 @@ class GradesTest {
         assertEquals(mapOf("g1" to "Biologija", "g2" to "Fizika"), entryLessonNames(entries, lessons, records, rules))
     }
 
+    @Test fun `a mark opens the lesson that carries it`() {
+        val first = lesson("a", tuesday, 1).copy(assessment = "4")
+        val second = lesson("b", tuesday, 2).copy(assessment = "n")
+        val lessons = listOf(first, second, lesson("c", tuesday.plusDays(1), 1))
+        assertEquals(first, entryLesson(DiaryEntry("g:0", "Fizika", tuesday, "4", ""), lessons))
+        assertEquals(second, entryLesson(DiaryEntry("a:0", "fizika ", tuesday, "N", "", DiaryKind.ATTENDANCE), lessons))
+        val both = first.copy(assessment = "9 · įsk.")
+        assertEquals(both, entryLesson(DiaryEntry("g:1", "Fizika", tuesday, "įsk.", ""), listOf(both, second)))
+    }
+
+    @Test fun `a mark falls back to the only lesson of that subject that day`() {
+        val only = lesson("a", tuesday, 1)
+        assertEquals(only, entryLesson(DiaryEntry("g:0", "Fizika", tuesday, "9", ""), listOf(only)))
+        assertNull(entryLesson(DiaryEntry("g:0", "Chemija", tuesday, "9", ""), listOf(only)))
+        assertNull(entryLesson(DiaryEntry("g:0", "Fizika", tuesday.plusDays(7), "9", ""), listOf(only)))
+    }
+
+    @Test fun `a mark never guesses between lessons`() {
+        val first = lesson("a", tuesday, 1).copy(assessment = "nl")
+        val second = lesson("b", tuesday, 2).copy(assessment = "nl")
+        assertNull(entryLesson(DiaryEntry("a:0", "Fizika", tuesday, "nl", "", DiaryKind.ATTENDANCE), listOf(first, second)))
+        assertNull(entryLesson(DiaryEntry("g:0", "Fizika", tuesday, "9", ""), listOf(first, second)))
+    }
+
+    @Test fun `a formative follows its lesson id before the date`() {
+        fun formative(value: String) = LessonDetail("Kaupiamasis", "", key = "formative", badge = value)
+        val linked = lesson("a", tuesday, 1)
+        val other = lesson("b", tuesday.plusDays(2), 2)
+        assertEquals(linked, entryLesson(DiaryEntry("f:a:0", "Fizika", tuesday.plusDays(2), "+", "", DiaryKind.FORMATIVE), listOf(linked, other)))
+        val first = lesson("c", tuesday, 3).copy(details = listOf(formative("+")))
+        val second = lesson("d", tuesday, 4).copy(details = listOf(formative("-")))
+        assertEquals(second, entryLesson(DiaryEntry("f:gone:0", "Fizika", tuesday, "-", "", DiaryKind.FORMATIVE), listOf(first, second)))
+    }
+
     @Test fun `attendance TAMO already details is not repeated on the sheet`() {
         fun titles(lesson: Lesson) = lt.bettertamo.ui.lessonEntries(lesson, emptyList()).filter { it.key == "attendance" }.map { it.title }
         val detailed = lesson("a", tuesday, 1).copy(assessment = "nl", details = listOf(LessonDetail("Lankomumas", "Pateisinta (dėl ligos)", key = "attendance", badge = "nl")))
         assertEquals(listOf("Lankomumas"), titles(detailed))
         assertEquals(listOf("Praleista dėl ligos"), titles(detailed.copy(details = emptyList())))
+    }
+
+    @Test fun `only marks given in a known lesson open from the feed`() {
+        val grade = SchoolNotice("1", tuesday.plusDays(3), "Fizika", "", kind = NoticeKind.GRADE, value = "9", lessonDate = tuesday)
+        assertEquals(DiaryEntry("1", "Fizika", tuesday, "9", "", DiaryKind.GRADE), grade.diaryEntry())
+        assertNull(grade.copy(lessonDate = null).diaryEntry())
+        assertNull(grade.copy(kind = NoticeKind.HOMEWORK).diaryEntry())
     }
 
     @Test fun `split averages count only linked grades`() {

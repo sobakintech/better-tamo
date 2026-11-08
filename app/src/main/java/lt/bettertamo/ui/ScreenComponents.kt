@@ -99,14 +99,14 @@ fun MarkBadge(value: String, kind: DiaryKind, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun DiaryRow(entry: DiaryEntry, showSubject: Boolean = true, lessonName: String? = null, trailing: @Composable (() -> Unit)? = null) {
+fun DiaryRow(entry: DiaryEntry, onClick: () -> Unit, showSubject: Boolean = true, lessonName: String? = null, trailing: @Composable (() -> Unit)? = null) {
     val renamed = lessonName?.takeIf { it != entry.subject }
     val description = when (entry.kind) {
         DiaryKind.FORMATIVE -> listOf("Kaupiamasis", entry.title).filter { it.isNotBlank() }.joinToString(" · ")
         DiaryKind.ATTENDANCE -> attendanceLabel(entry.value)
         DiaryKind.GRADE -> entry.title
     }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shape = RoundedCornerShape(16.dp)) {
+    Surface(onClick = onClick, color = MaterialTheme.colorScheme.surfaceContainerLowest, shape = RoundedCornerShape(16.dp)) {
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             MarkBadge(entry.value, entry.kind, Modifier.width(44.dp))
             VerticalDivider(Modifier.fillMaxHeight().heightIn(min = 28.dp), color = MaterialTheme.colorScheme.outlineVariant)

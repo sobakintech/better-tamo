@@ -61,7 +61,7 @@ Better TAMO atsinaujina pati: atidarius ji patikrina, ar yra nauja versija, ir p
 - Rašant ar atsakant atsidaro TAMO rašymo langas pačioje programėlėje.
 
 ### Pažymiai
-- **Dienynas**: pažymiai, kaupiamieji ir lankomumas pagal mėnesius.
+- **Dienynas**: pažymiai, kaupiamieji ir lankomumas pagal mėnesius. Paspaudus įrašą atsidaro pamoka, kurioje jis parašytas.
 - **Dalykai**: bendras vidurkis, o po juo kiekvieno dalyko vidurkis pasirinktam laikotarpiui, naujausi pažymiai ir praleistos pamokos.
 - **Dalyko puslapyje** – viskas apie vieną dalyką: laikotarpio vidurkis ir galutinis pažymys, artėjantys kontroliniai, nepanaudoti kaupiamieji, visi šių mokslo metų pažymiai, kada ta pamoka būna per savaitę, visų pamokų istorija su temomis ir namų darbais, pastabos ir lankomumas.
 

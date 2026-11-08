@@ -44,6 +44,27 @@ fun upcomingLessonNames(events: List<UpcomingEvent>, subject: String, lessons: L
     }.toMap()
 }
 
+fun entryLesson(entry: DiaryEntry, lessons: List<Lesson>): Lesson? {
+    if (entry.kind == DiaryKind.FORMATIVE) entry.id.split(":").getOrNull(1)?.let { id -> lessons.singleOrNull { it.id == id && it.date != null } }?.let { return it }
+    val day = lessons.filter { it.date == entry.date && subjectKey(it.subject) == subjectKey(entry.subject) }
+    val value = entry.value.trim().lowercase()
+    val marked = day.filter { lesson ->
+        val marks = if (entry.kind == DiaryKind.FORMATIVE) lesson.formatives else lesson.assessment.split(" · ")
+        marks.any { it.trim().lowercase() == value }
+    }
+    return marked.singleOrNull() ?: day.singleOrNull()
+}
+
+fun SchoolNotice.diaryEntry(): DiaryEntry? {
+    val diaryKind = when (kind) {
+        NoticeKind.GRADE -> DiaryKind.GRADE
+        NoticeKind.FORMATIVE -> DiaryKind.FORMATIVE
+        NoticeKind.ATTENDANCE -> DiaryKind.ATTENDANCE
+        else -> return null
+    }
+    return DiaryEntry(id, subject, lessonDate ?: return null, value, text, diaryKind)
+}
+
 private fun subjectKey(name: String) = name.trim().lowercase()
 
 private fun personKey(name: String) = name.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }.sorted().joinToString(" ")

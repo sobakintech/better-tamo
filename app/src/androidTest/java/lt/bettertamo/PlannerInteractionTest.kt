@@ -47,6 +47,26 @@ class PlannerInteractionTest {
         }
     }
 
+    @Test fun tappingMarkRowsReachesTheirLesson() {
+        val day = LocalDate.of(2026, 9, 14)
+        var diaryTaps = 0
+        var noticeTaps = 0
+        compose.setContent {
+            BetterTamoTheme {
+                Column {
+                    DiaryRow(DiaryEntry("g:0", "Fizika", day, "9", "Kontrolinis darbas"), { diaryTaps++ })
+                    NoticeRow(SchoolNotice("1", day, "Chemija", "", kind = NoticeKind.GRADE, value = "8", lessonDate = day), onClick = { noticeTaps++ })
+                }
+            }
+        }
+        compose.onNodeWithText("Fizika", useUnmergedTree = true).performClick()
+        compose.onNodeWithText("Įrašyta", substring = true, useUnmergedTree = true).performClick()
+        compose.runOnIdle {
+            assertEquals(1, diaryTaps)
+            assertEquals(1, noticeTaps)
+        }
+    }
+
     @Test fun emptyEventCannotSaveAndNewEventRemainsRecurring() {
         var saved: CustomEvent? = null
         compose.setContent { BetterTamoTheme { EventEditor(null, 1, {}, { saved = it }, {}) } }

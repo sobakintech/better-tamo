@@ -2,6 +2,7 @@
 
 package lt.bettertamo.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,16 +16,19 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import lt.bettertamo.data.DiaryEntry
 import lt.bettertamo.data.DiaryKind
 import lt.bettertamo.data.NoticeKind
 import lt.bettertamo.data.SchoolNotice
 import lt.bettertamo.data.dayShort
+import lt.bettertamo.data.diaryEntry
 import lt.bettertamo.data.lessonLabel
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -32,7 +36,7 @@ import java.time.format.DateTimeFormatter
 private val remarkKinds = setOf(NoticeKind.PRAISE, NoticeKind.REMARK, NoticeKind.COMMENT)
 
 @Composable
-fun EventsScreen() {
+fun EventsScreen(openEntry: (DiaryEntry) -> Unit) {
     val vm = LocalPlanner.current
     val feed by vm.feed.collectAsStateWithLifecycle()
     val remarks by vm.remarks.collectAsStateWithLifecycle()
@@ -68,7 +72,7 @@ fun EventsScreen() {
             }, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items.groupBy { it.date }.entries.sortedByDescending { it.key }.forEach { (date, entries) ->
                     if (date != null) item("day-$date") { DayHeading(date) }
-                    items(entries, key = { it.id }) { notice -> NoticeRow(notice) }
+                    items(entries, key = { it.id }) { notice -> NoticeRow(notice, onClick = notice.diaryEntry()?.let { entry -> { openEntry(entry) } }) }
                 }
                 if (items.isEmpty() && complete) item {
                     EmptyPanel(Icons.Outlined.NotificationsNone, "Įrašų nėra", when (filter) {
@@ -84,9 +88,10 @@ fun EventsScreen() {
 }
 
 @Composable
-internal fun NoticeRow(notice: SchoolNotice, showDate: Boolean = false) {
+internal fun NoticeRow(notice: SchoolNotice, showDate: Boolean = false, onClick: (() -> Unit)? = null) {
     val format = DateTimeFormatter.ofPattern("MM.dd")
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)) {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shape = shape, modifier = if (onClick != null) Modifier.clip(shape).clickable(onClick = onClick) else Modifier) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(Modifier.width(44.dp).padding(top = 2.dp), contentAlignment = Alignment.TopCenter) { NoticeMark(notice) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -28,7 +28,7 @@ import java.time.YearMonth
 import kotlin.math.roundToInt
 
 @Composable
-fun LiveGradesScreen(openSubject: (String) -> Unit) {
+fun LiveGradesScreen(openSubject: (String) -> Unit, openEntry: (DiaryEntry) -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     Column {
         ScreenHeader("Pažymiai") {
@@ -37,12 +37,12 @@ fun LiveGradesScreen(openSubject: (String) -> Unit) {
                 Tab(tab == 1, { tab = 1 }, text = { Text("Dalykai") })
             }
         }
-        if (tab == 0) DiaryTab() else SubjectsOverview(openSubject)
+        if (tab == 0) DiaryTab(openEntry) else SubjectsOverview(openSubject)
     }
 }
 
 @Composable
-private fun DiaryTab() {
+private fun DiaryTab(openEntry: (DiaryEntry) -> Unit) {
     val vm = LocalPlanner.current
     val school = LocalSchoolData.current
     var monthText by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
@@ -60,7 +60,7 @@ private fun DiaryTab() {
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             diary.groupBy { it.date }.toSortedMap(reverseOrder()).forEach { (date, entries) ->
                 item("day-$date") { DayHeading(date) }
-                items(entries.sortedWith(compareBy({ it.kind.ordinal }, { it.subject })), key = { it.id }) { entry -> DiaryRow(entry, lessonName = names[entry.id]) }
+                items(entries.sortedWith(compareBy({ it.kind.ordinal }, { it.subject })), key = { it.id }) { entry -> DiaryRow(entry, { openEntry(entry) }, lessonName = names[entry.id]) }
             }
             if (complete && diary.isEmpty()) item { EmptyPanel(Icons.Outlined.School, "Įrašų nėra", "Šį mėnesį pažymių ir lankomumo įrašų nėra. Pasirink kitą mėnesį.") }
         }
@@ -68,7 +68,7 @@ private fun DiaryTab() {
 }
 
 @Composable
-fun SubjectDetailScreen(name: String, openDate: (java.time.LocalDate) -> Unit, rename: (Lesson) -> Unit) {
+fun SubjectDetailScreen(name: String, openDate: (java.time.LocalDate) -> Unit, openEntry: (DiaryEntry) -> Unit, rename: (Lesson) -> Unit) {
     val vm = LocalPlanner.current
     val school = LocalSchoolData.current
     val periods by vm.periods.collectAsStateWithLifecycle()
@@ -178,7 +178,7 @@ fun SubjectDetailScreen(name: String, openDate: (java.time.LocalDate) -> Unit, r
                     }
                 }
                 items(formatives, key = { "formative-${it.id}" }) { entry ->
-                    DiaryRow(entry, showSubject = false, lessonName = names[entry.id]) {
+                    DiaryRow(entry, { openEntry(entry) }, showSubject = false, lessonName = names[entry.id]) {
                         when (entry.converted) {
                             false -> SmallTag("Nepanaudotas", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
                             true -> SmallTag("Panaudotas", MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurfaceVariant)
@@ -188,7 +188,7 @@ fun SubjectDetailScreen(name: String, openDate: (java.time.LocalDate) -> Unit, r
                 }
             }
             item { SubjectSection("Pažymiai šiais mokslo metais") }
-            items(marks, key = { "mark-${it.id}" }) { entry -> DiaryRow(entry, showSubject = false, lessonName = names[entry.id]) }
+            items(marks, key = { "mark-${it.id}" }) { entry -> DiaryRow(entry, { openEntry(entry) }, showSubject = false, lessonName = names[entry.id]) }
             if (marks.isEmpty() && yearComplete) item { SubjectEmpty("Šio dalyko pažymių dar nėra.") }
             if (lessons.isNotEmpty() || "year-lessons" in loading) {
                 item { SubjectSection("Pamokų istorija" + if (lessons.isNotEmpty()) " (${lessons.size})" else "") }
@@ -206,7 +206,7 @@ fun SubjectDetailScreen(name: String, openDate: (java.time.LocalDate) -> Unit, r
             }
             if (attendance.isNotEmpty()) {
                 item { SubjectSection("Lankomumas") }
-                items(attendance, key = { "attendance-${it.id}" }) { entry -> DiaryRow(entry, showSubject = false, lessonName = names[entry.id]) }
+                items(attendance, key = { "attendance-${it.id}" }) { entry -> DiaryRow(entry, { openEntry(entry) }, showSubject = false, lessonName = names[entry.id]) }
             }
             school.lessons.filter { it.subject == name && it.canRename }.maxByOrNull { it.date ?: java.time.LocalDate.MIN }?.let { lesson ->
                 item {
