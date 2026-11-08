@@ -95,6 +95,13 @@ class GradesTest {
         assertEquals(mapOf("g1" to "Biologija", "g2" to "Fizika"), entryLessonNames(entries, lessons, records, rules))
     }
 
+    @Test fun `attendance TAMO already details is not repeated on the sheet`() {
+        fun titles(lesson: Lesson) = lt.bettertamo.ui.lessonEntries(lesson, emptyList()).filter { it.key == "attendance" }.map { it.title }
+        val detailed = lesson("a", tuesday, 1).copy(assessment = "nl", details = listOf(LessonDetail("Lankomumas", "Pateisinta (dėl ligos)", key = "attendance", badge = "nl")))
+        assertEquals(listOf("Lankomumas"), titles(detailed))
+        assertEquals(listOf("Praleista dėl ligos"), titles(detailed.copy(details = emptyList())))
+    }
+
     @Test fun `split averages count only linked grades`() {
         val entries = listOf(
             DiaryEntry("g1", "Fizika", tuesday, "9", ""), DiaryEntry("g2", "Fizika", tuesday, "7", ""),

@@ -35,7 +35,7 @@ private val gradeWords = setOf("vienas", "du", "trys", "keturi", "penki", "šeš
 
 fun lessonEntries(lesson: Lesson, homework: List<Homework>): List<LessonDetail> {
     fun normalized(text: String) = text.replace(Regex("\\s+"), " ").trim()
-    val marks = lesson.details.filter { it.key == "grade" }.map { it.badge }
+    val marks = lesson.details.filter { it.key == "grade" || it.key == "attendance" }.map { it.badge }
     val attendance = lesson.assessment.split(" · ").map { it.trim() }.filter { it.isNotBlank() && it.toIntOrNull() == null && it !in marks }
         .map { LessonDetail(attendanceLabel(it), "", key = "attendance", badge = it) }
     val assigned = homework.filter { work -> work.lessonId == lesson.id && lesson.details.none { normalized(work.text).isNotEmpty() && normalized(work.text) in normalized(it.text) } }
