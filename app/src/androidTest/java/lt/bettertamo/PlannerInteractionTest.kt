@@ -67,6 +67,27 @@ class PlannerInteractionTest {
         }
     }
 
+    @Test fun diaryShowsNewerGradesOnlyWhileAtTheTop() {
+        val october = YearMonth.of(2026, 10)
+        fun entries(month: YearMonth, days: IntRange) = days.map { DiaryEntry("g:$month:$it", "Fizika", month.atDay(it), "9", "Kontrolinis darbas") }
+        var month by mutableStateOf(october)
+        var diary by mutableStateOf(entries(october, 1..21))
+        compose.setContent { BetterTamoTheme { DiaryList(month, diary, emptyMap(), true) {} } }
+
+        compose.onNodeWithText("10.21", substring = true).assertIsDisplayed()
+        compose.runOnIdle { diary = entries(october, 1..29) }
+        compose.onNodeWithText("10.29", substring = true).assertIsDisplayed()
+
+        compose.onNodeWithTag("diary-list").performScrollToIndex(30)
+        compose.onNodeWithText("10.29", substring = true).assertDoesNotExist()
+        compose.runOnIdle { diary = entries(october, 1..30) }
+        compose.onNodeWithText("10.30", substring = true).assertDoesNotExist()
+
+        val september = october.minusMonths(1)
+        compose.runOnIdle { month = september; diary = entries(september, 1..30) }
+        compose.onNodeWithText("09.30", substring = true).assertIsDisplayed()
+    }
+
     @Test fun emptyEventCannotSaveAndNewEventRemainsRecurring() {
         var saved: CustomEvent? = null
         compose.setContent { BetterTamoTheme { EventEditor(null, 1, {}, { saved = it }, {}) } }

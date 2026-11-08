@@ -4,6 +4,7 @@ package lt.bettertamo.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -57,13 +58,20 @@ private fun DiaryTab(openEntry: (DiaryEntry) -> Unit) {
     Column {
         MonthNavigation(month, { monthText = it.toString() }, { vm.loadDiary(month, true) }, "Atnaujinti pažymius")
         ReadStatus("diary") { vm.loadDiary(month, true) }
-        LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            diary.groupBy { it.date }.toSortedMap(reverseOrder()).forEach { (date, entries) ->
-                item("day-$date") { DayHeading(date) }
-                items(entries.sortedWith(compareBy({ it.kind.ordinal }, { it.subject })), key = { it.id }) { entry -> DiaryRow(entry, { openEntry(entry) }, lessonName = names[entry.id]) }
-            }
-            if (complete && diary.isEmpty()) item { EmptyPanel(Icons.Outlined.School, "Įrašų nėra", "Šį mėnesį pažymių ir lankomumo įrašų nėra. Pasirink kitą mėnesį.") }
+        DiaryList(month, diary, names, complete, openEntry)
+    }
+}
+
+@Composable
+internal fun DiaryList(month: YearMonth, diary: List<DiaryEntry>, names: Map<String, String>, complete: Boolean, openEntry: (DiaryEntry) -> Unit) {
+    val listState = rememberSaveable(month, saver = LazyListState.Saver) { LazyListState() }
+    LazyColumn(Modifier.testTag("diary-list"), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        listTopAnchor()
+        diary.groupBy { it.date }.toSortedMap(reverseOrder()).forEach { (date, entries) ->
+            item("day-$date") { DayHeading(date) }
+            items(entries.sortedWith(compareBy({ it.kind.ordinal }, { it.subject })), key = { it.id }) { entry -> DiaryRow(entry, { openEntry(entry) }, lessonName = names[entry.id]) }
         }
+        if (complete && diary.isEmpty()) item { EmptyPanel(Icons.Outlined.School, "Įrašų nėra", "Šį mėnesį pažymių ir lankomumo įrašų nėra. Pasirink kitą mėnesį.") }
     }
 }
 

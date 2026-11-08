@@ -69,7 +69,8 @@ fun EventsScreen(openEntry: (DiaryEntry) -> Unit) {
         PullToRefreshBox(isRefreshing = channel in loading, onRefresh = { refresh() }, modifier = Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(Modifier.fillMaxSize().semantics {
                 customActions = listOf(CustomAccessibilityAction("Atnaujinti įvykius") { refresh(); true })
-            }, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            }, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listTopAnchor()
                 items.groupBy { it.date }.entries.sortedByDescending { it.key }.forEach { (date, entries) ->
                     if (date != null) item("day-$date") { DayHeading(date) }
                     items(entries, key = { it.id }) { notice -> NoticeRow(notice, onClick = notice.diaryEntry()?.let { entry -> { openEntry(entry) } }) }

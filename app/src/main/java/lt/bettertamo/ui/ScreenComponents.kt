@@ -83,6 +83,9 @@ fun LinkedText(text: String, modifier: Modifier = Modifier, style: TextStyle = L
     SelectionContainer(modifier) { Text(annotated, style = style, color = color) }
 }
 
+// LazyColumn anchors on the first visible row's key, so rows refreshed in above it would stay hidden. A fixed first row keeps a list at the top showing them.
+fun androidx.compose.foundation.lazy.LazyListScope.listTopAnchor() = item("list-top") {}
+
 @Composable
 fun MarkBadge(value: String, kind: DiaryKind, modifier: Modifier = Modifier) {
     Box(modifier.widthIn(min = 40.dp), contentAlignment = Alignment.Center) {
