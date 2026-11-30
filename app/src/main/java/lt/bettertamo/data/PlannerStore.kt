@@ -21,7 +21,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import java.time.LocalDate
@@ -70,9 +69,9 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     val pushActive = MutableStateFlow(TamoPush.active(application))
     val notificationsBusy = MutableStateFlow(false)
     private var lastTestNotification = 0L
-    val state = combine(store.data, session) { prefs, account ->
-        val key = stringPreferencesKey("account:${account?.scope.orEmpty()}")
-        prefs[key]?.let { codec.decodeFromString<PlannerState>(it) } ?: PlannerState(theme = prefs[stringPreferencesKey("appearance")] ?: prefs[stringPreferencesKey("planner")]?.let { runCatching { codec.decodeFromString<PlannerState>(it).theme }.getOrNull() } ?: "system")
+    private val stateKey = stringPreferencesKey("personalization")
+    val state = store.data.map { prefs ->
+        prefs[stateKey]?.let { codec.decodeFromString<PlannerState>(it) } ?: PlannerState(theme = prefs[stringPreferencesKey("appearance")] ?: prefs[stringPreferencesKey("planner")]?.let { runCatching { codec.decodeFromString<PlannerState>(it).theme }.getOrNull() } ?: "system")
     }.catch { error.value = "Nepavyko įkelti išsaugotų pakeitimų. Pabandykite iš naujo paleisti programėlę." }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -91,6 +90,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         viewModelScope.launch {
+            runCatching { migratePersonalization() }
             try {
                 val (account, snapshot) = withContext(Dispatchers.IO) { vault.read().let { it to it?.let { account -> cache.read(account.scope) } } }
                 snapshot?.let(::restore)
@@ -539,9 +539,15 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private suspend fun migratePersonalization() = store.edit { prefs ->
+        if (prefs[stateKey] != null) return@edit
+        val saved = prefs.asMap().filterKeys { it.name.startsWith("account:") }.values
+            .mapNotNull { text -> (text as? String)?.let { runCatching { codec.decodeFromString<PlannerState>(it) }.getOrNull() } }
+        val merged = mergePlanners(saved) ?: return@edit
+        prefs[stateKey] = codec.encodeToString(merged.copy(theme = prefs[stringPreferencesKey("appearance")] ?: merged.theme))
+    }
+
     private fun update(transform: (PlannerState) -> PlannerState) {
-        val scope = session.value?.scope ?: return
-        val stateKey = stringPreferencesKey("account:$scope")
         viewModelScope.launch {
             runCatching {
                 store.edit { prefs ->

@@ -124,7 +124,21 @@ data class PlannerState(
     val events: List<CustomEvent> = emptyList(),
     val theme: String = "system",
     val ruleSources: List<RuleSource> = emptyList(),
-)
+) {
+    val personalized get() = rules.isNotEmpty() || events.isNotEmpty()
+}
+
+// Personalization used to be saved per sign-in; combine those copies into the one device-wide state, fullest first.
+fun mergePlanners(states: List<PlannerState>): PlannerState? {
+    val ordered = states.filter { it.personalized }.sortedByDescending { it.rules.size + it.events.size }
+    val base = ordered.firstOrNull() ?: return null
+    return ordered.drop(1).fold(base) { merged, extra ->
+        val rules = extra.rules.filter(::validRule).fold(merged.rules) { kept, rule -> if (kept.any { it.id == rule.id } || ruleConflict(rule, kept)) kept else kept + rule }
+        val events = merged.events + extra.events.filter { event -> validEvent(event) && merged.events.none { it.id == event.id } }
+        val sources = (merged.ruleSources + extra.ruleSources).filter { source -> rules.any { it.subjectId == source.subjectId } }.distinctBy { Triple(it.subjectId, it.weekday to it.slot, it.teacherId) }
+        merged.copy(rules = rules, events = events, ruleSources = sources)
+    }
+}
 
 @Serializable
 data class RuleSource(val subjectId: String, val subject: String, val teacherId: String, val teacher: String, val weekday: Int, val slot: Int, val start: String) {
