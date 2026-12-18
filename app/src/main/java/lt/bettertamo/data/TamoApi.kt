@@ -151,7 +151,7 @@ class TamoApi {
         if (!remarks) return mapper.notices(request("core/app/feeds", session).requiredList("result"), false)
         if (session.legacyRole != 2 || session.roles.size != 1) throw TamoFailure("Šios paskyros pastabos nepasiekiamos.")
         val result = request("GetAwards", session, range(month.atDay(1), month.atEndOfMonth()), legacy = true).obj("Result")
-        return mapper.notices(if (result["items"] is JsonArray) result.requiredList("items") else result.requiredList("Items"), true)
+        return mapper.notices(if (result["items"] is JsonArray) result.requiredList("items") else result.requiredList("Items"), true).filter { it.date == null || YearMonth.from(it.date) == month }
     }
     suspend fun fileUrl(session: SchoolSession, file: SchoolFile): String {
         val url = if (file.legacy) request("GetFileUrl", session, mapOf("fileId" to file.sid), legacy = true).obj("Result").let { it.string("url").ifBlank { it.string("Url") } }
