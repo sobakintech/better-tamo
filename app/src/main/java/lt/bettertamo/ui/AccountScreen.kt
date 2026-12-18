@@ -51,9 +51,14 @@ fun LoginScreen(busy: Boolean, error: String?, login: (String, String) -> Unit) 
                 OutlinedTextField(password, { password = it }, label = { Text("Slaptažodis") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Password }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { submit() }), visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(), trailingIcon = {
                     IconButton(onClick = { visible = !visible }) { Icon(if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (visible) "Slėpti slaptažodį" else "Rodyti slaptažodį") }
                 })
-                if (error != null) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                if (error != null) Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Outlined.ErrorOutline, null, Modifier.size(20.dp))
+                        Text(error, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
                 Button(onClick = ::submit, enabled = !busy && username.isNotBlank() && password.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                    if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) else Text("Prisijungti")
+                    if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = LocalContentColor.current) else Text("Prisijungti")
                 }
             }
         }
@@ -63,34 +68,44 @@ fun LoginScreen(busy: Boolean, error: String?, login: (String, String) -> Unit) 
 @Composable
 fun RoleScreen(account: SchoolSession, select: (String) -> Unit, busy: Boolean = false, signOut: () -> Unit = {}) {
     Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("Pasirinkite paskyrą", style = MaterialTheme.typography.headlineMedium)
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            account.roles.forEach { role ->
-                Card(onClick = { select(role.id) }, enabled = !busy) {
-                    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(role.title, style = MaterialTheme.typography.titleMedium)
-                        if (role.subtitle.isNotBlank()) Text(role.subtitle)
+        Box(Modifier.safeDrawingPadding().fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(Modifier.widthIn(max = 460.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Pasirinkite paskyrą", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 4.dp))
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                account.roles.forEach { role ->
+                    Card(onClick = { select(role.id) }, enabled = !busy, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(role.title, style = MaterialTheme.typography.titleMedium)
+                                if (role.subtitle.isNotBlank()) Text(role.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
+                TextButton(onClick = signOut, enabled = !busy, modifier = Modifier.padding(top = 4.dp)) { Text("Atsijungti") }
             }
-            TextButton(onClick = signOut, enabled = !busy) { Text("Atsijungti") }
         }
     }
 }
 
 @Composable
-fun ReadStatus(key: String, showProgress: Boolean = true, retry: () -> Unit) {
+fun ReadStatus(key: String, showProgress: Boolean = true, retry: () -> Unit) = ReadStatus(listOf(key), showProgress, retry)
+
+@Composable
+fun ReadStatus(keys: List<String>, showProgress: Boolean = true, retry: () -> Unit) {
     val vm = LocalPlanner.current
     val loading by vm.loading.collectAsStateWithLifecycle()
     val errors by vm.readErrors.collectAsStateWithLifecycle()
-    if (showProgress && key in loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-    errors[key]?.let { message ->
+    if (showProgress && keys.any { it in loading }) LinearProgressIndicator(Modifier.fillMaxWidth())
+    val message = keys.firstNotNullOfOrNull { errors[it] }
+    if (message != null) {
         Surface(color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Outlined.CloudOff, null, Modifier.size(20.dp))
                 Text(message, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                TextButton(onClick = retry) { Text("Kartoti") }
+                TextButton(onClick = retry, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer)) { Text("Kartoti") }
             }
         }
     }

@@ -60,6 +60,11 @@ private fun MenuGroup(title: String?, content: @Composable ColumnScope.() -> Uni
 }
 
 @Composable
+private fun MenuDivider() {
+    HorizontalDivider(Modifier.padding(start = 56.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+}
+
+@Composable
 private fun MenuRow(icon: ImageVector, title: String, modifier: Modifier = Modifier, subtitle: String? = null, tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
                     onClick: (() -> Unit)?, trailing: @Composable () -> Unit = { if (onClick != null) Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }) {
     val row = @Composable {
@@ -99,7 +104,7 @@ fun MoreScreen(back: () -> Unit, open: (String) -> Unit) {
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(52.dp)) {
                             Box(contentAlignment = Alignment.Center) {
-                                Text(account?.name.orEmpty().split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }, style = MaterialTheme.typography.titleLarge)
+                                Text(account?.name.orEmpty().split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }.ifBlank { "?" }, style = MaterialTheme.typography.titleLarge)
                             }
                         }
                         Column(Modifier.weight(1f)) {
@@ -117,14 +122,17 @@ fun MoreScreen(back: () -> Unit, open: (String) -> Unit) {
             item {
                 MenuGroup("Mokykla") {
                     MenuRow(Icons.AutoMirrored.Outlined.EventNote, "Artimiausi įvykiai", subtitle = "Atsiskaitymai, kontroliniai ir atostogos", onClick = { open("upcoming") })
+                    MenuDivider()
                     MenuRow(Icons.AutoMirrored.Outlined.MenuBook, "Pamokų istorija", subtitle = "Pamokų temos, klasės ir namų darbai", onClick = { open("history") })
+                    MenuDivider()
                     MenuRow(Icons.Outlined.ViewWeek, "Savaitės tvarkaraštis", subtitle = "Visa savaitė su mokytojais", onClick = { open("schedule") })
                 }
             }
             menu.groupBy { it.group }.forEach { (group, links) ->
                 item("menu-$group") {
                     MenuGroup(group.ifBlank { "TAMO" }) {
-                        links.forEach { link ->
+                        links.forEachIndexed { index, link ->
+                            if (index > 0) MenuDivider()
                             MenuRow(if ("anal" in group.lowercase() || "anal" in link.title.lowercase()) Icons.Outlined.Insights else Icons.Outlined.Language, link.title, onClick = { open("web:${link.id}") })
                         }
                     }
@@ -133,16 +141,22 @@ fun MoreScreen(back: () -> Unit, open: (String) -> Unit) {
             item {
                 MenuGroup("Nustatymai") {
                     MenuRow(Icons.Outlined.Tune, "Mano pamokos", Modifier.testTag("open-personalization"), subtitle = "Pamokų pavadinimai ir tavo įvykiai", onClick = { open("personalization") })
+                    MenuDivider()
                     NotificationSetting()
+                    MenuDivider()
                     ThemeSetting(state?.theme ?: "system", vm::setTheme, Accent.from(accent), vm::setAccent)
+                    MenuDivider()
                     MenuRow(Icons.Outlined.Upload, "Eksportuoti nustatymus", subtitle = "Į failą kitam įrenginiui", onClick = { if (state != null) exporting = true })
+                    MenuDivider()
                     MenuRow(Icons.Outlined.Download, "Importuoti nustatymus", subtitle = "Iš eksportuoto failo", onClick = pickImport)
                 }
             }
             item {
                 MenuGroup("Apie") {
                     MenuRow(Icons.Outlined.Info, "Better TAMO", subtitle = lt.bettertamo.BuildConfig.VERSION_NAME, onClick = null)
+                    MenuDivider()
                     UpdateSetting()
+                    MenuDivider()
                     MenuRow(ImageVector.vectorResource(lt.bettertamo.R.drawable.ic_github), "GitHub", subtitle = AppUpdater.REPOSITORY.removePrefix("https://github.com/"), onClick = { uriHandler.openUri(AppUpdater.REPOSITORY) },
                         trailing = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) })
                 }
@@ -167,7 +181,7 @@ fun MoreScreen(back: () -> Unit, open: (String) -> Unit) {
     }, confirmButton = { TextButton(onClick = { switchAccount = false }) { Text("Uždaryti") } })
     state?.takeIf { exporting }?.let { SettingsExportDialog(it, accent) { exporting = false } }
     importing?.let { SettingsImportDialog(it) { importing = null } }
-    if (signOut) AlertDialog(onDismissRequest = { signOut = false }, title = { Text("Atsijungti?") }, confirmButton = { TextButton(onClick = { signOut = false; vm.signOut() }) { Text("Atsijungti") } }, dismissButton = { TextButton(onClick = { signOut = false }) { Text("Atšaukti") } })
+    if (signOut) AlertDialog(onDismissRequest = { signOut = false }, title = { Text("Atsijungti?") }, confirmButton = { TextButton(onClick = { signOut = false; vm.signOut() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Atsijungti") } }, dismissButton = { TextButton(onClick = { signOut = false }) { Text("Atšaukti") } })
 }
 
 @Composable
@@ -177,10 +191,12 @@ private fun ThemeSetting(theme: String, setTheme: (String) -> Unit, accent: Acce
             Icon(Icons.Outlined.Palette, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Išvaizda", style = MaterialTheme.typography.bodyLarge)
         }
-        val options = listOf("system" to "Pagal įrenginį", "light" to "Šviesi", "dark" to "Tamsi")
+        val options = listOf("system" to "Sistema", "light" to "Šviesi", "dark" to "Tamsi")
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             options.forEachIndexed { index, (value, label) ->
-                SegmentedButton(selected = theme == value, onClick = { setTheme(value) }, shape = SegmentedButtonDefaults.itemShape(index, options.size)) { Text(label, maxLines = 1) }
+                SegmentedButton(selected = theme == value, onClick = { setTheme(value) }, shape = SegmentedButtonDefaults.itemShape(index, options.size)) {
+                    Text(label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
             }
         }
         Text("Spalvos · ${accent.label}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
@@ -203,7 +219,9 @@ private fun AccentSwatch(accent: Accent, selected: Boolean, onClick: () -> Unit)
             drawArc(colors.tertiaryContainer, 0f, 90f, true)
         }
         if (selected) Canvas(Modifier.size(48.dp)) { drawCircle(ring, style = Stroke(2.dp.toPx())) }
-        if (accent == Accent.SYSTEM) Icon(Icons.Outlined.Wallpaper, null, Modifier.size(16.dp), tint = colors.onPrimary)
+        if (accent == Accent.SYSTEM) Surface(shape = CircleShape, color = colors.surface.copy(alpha = 0.85f), contentColor = colors.onSurface, modifier = Modifier.size(22.dp)) {
+            Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Wallpaper, null, Modifier.size(14.dp)) }
+        }
     }
 }
 
@@ -276,7 +294,7 @@ private fun UpcomingCard(event: UpcomingEvent, onClick: () -> Unit) {
     val split = event.title.indexOf(": ")
     val type = if (split > 0 && !event.holiday) event.title.take(split) else ""
     val title = if (type.isNotEmpty()) event.title.drop(split + 2) else event.title
-    val accent = if (event.holiday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
+    val accent = if (event.holiday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
     Card(onClick = onClick, shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
         Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(shape = CircleShape, color = accent.copy(alpha = 0.15f), contentColor = accent, modifier = Modifier.size(40.dp)) {
@@ -297,12 +315,13 @@ private fun UpcomingCard(event: UpcomingEvent, onClick: () -> Unit) {
 fun LessonHistoryScreen(state: PlannerState, back: () -> Unit) {
     val vm = LocalPlanner.current
     val records by vm.history.collectAsStateWithLifecycle()
+    val loaded by vm.loadedRequests.collectAsStateWithLifecycle()
     val loading by vm.loading.collectAsStateWithLifecycle()
     var monthText by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
     val month = YearMonth.parse(monthText)
     RefreshOnResume(month) { vm.loadHistory(month) }
     val complete = readComplete("history", month.toString())
-    val shown = records.takeIf { vm.loadedRequests.collectAsStateWithLifecycle().value["history"] == month.toString() }.orEmpty()
+    val shown = records.takeIf { loaded["history"] == month.toString() }.orEmpty()
     val lessons = LocalSchoolData.current.lessons
     val names = remember(shown, lessons, state.rules) { recordLessonNames(shown, lessons, state.rules) }
     Column(Modifier.fillMaxSize()) {
@@ -327,20 +346,20 @@ private fun LessonRecordCard(record: LessonRecord, subject: String) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(subject, style = MaterialTheme.typography.titleMedium)
             if (record.teacher.isNotBlank()) Text(record.teacher, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (record.topic.isNotBlank()) SelectionContainer { Text(record.topic, style = MaterialTheme.typography.bodyMedium) }
-            if (record.classwork.isNotBlank()) Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+            if (record.topic.isNotBlank()) LinkedText(record.topic, style = MaterialTheme.typography.bodyMedium)
+            if (record.classwork.isNotBlank()) Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Klasės darbas", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    SelectionContainer { Text(record.classwork, style = MaterialTheme.typography.bodyMedium) }
+                    LinkedText(record.classwork, style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            if (record.homework.isNotBlank()) Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+            if (record.homework.isNotBlank()) Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         HomeworkChip(due = false)
                         Text("Namų darbai" + (record.deadline?.let { " · atlikti iki ${it.format(shortDate)}" } ?: ""), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    SelectionContainer { Text(record.homework, style = MaterialTheme.typography.bodyMedium) }
+                    LinkedText(record.homework, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
@@ -362,16 +381,14 @@ fun WeekScheduleScreen(state: PlannerState, back: () -> Unit) {
         ScreenHeader("Savaitės tvarkaraštis", back, (if (thisWeek) "Ši savaitė · " else "") + "${monday.format(shortDate)}–${monday.plusDays(6).format(shortDate)}", actions = {
             IconButton(onClick = { mondayText = monday.minusWeeks(1).toString() }) { Icon(Icons.Outlined.ChevronLeft, "Ankstesnė savaitė") }
             IconButton(onClick = { mondayText = monday.plusWeeks(1).toString() }) { Icon(Icons.Outlined.ChevronRight, "Kita savaitė") }
+            if (!thisWeek) IconButton(onClick = { mondayText = mondayOf(LocalDate.now()).toString() }) { Icon(Icons.Outlined.Today, "Ši savaitė") }
         })
         ReadStatus("week", showProgress = false) { vm.loadWeek(monday, true) }
         PullToRefreshBox(isRefreshing = "week" in loading, onRefresh = { vm.loadWeek(monday, true) }, modifier = Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (complete && lessons.isEmpty()) item { EmptyPanel(Icons.Outlined.WbSunny, "Pamokų nėra", "Šią savaitę pamokų nėra.") }
                 lessons.groupBy { it.date!! }.toSortedMap().forEach { (date, entries) ->
-                    item("day-$date") {
-                        Text("${dayLong[date.dayOfWeek.value - 1]}, ${date.format(shortDate)}", style = MaterialTheme.typography.titleSmall,
-                            color = if (date == LocalDate.now()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 10.dp))
-                    }
+                    item("day-$date") { DayHeading(date) }
                     item("lessons-$date") {
                         Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
                             Column(Modifier.padding(vertical = 6.dp)) {
@@ -381,9 +398,9 @@ fun WeekScheduleScreen(state: PlannerState, back: () -> Unit) {
                                         Text(if (lesson.slot > 0) lesson.slot.toString() else "", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(30.dp))
                                         Column(Modifier.weight(1f)) {
                                             Text(resolveSubject(lesson, state.rules).name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                            if (lesson.teacher.isNotBlank()) Text(lesson.teacher, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                            if (lesson.teacher.isNotBlank()) Text(lesson.teacher, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                         }
-                                        if (lesson.start.isNotBlank()) Text("${lesson.start}\n${lesson.end}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (lesson.start.isNotBlank()) Text("${lesson.start}\n${lesson.end}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.End)
                                     }
                                 }
                             }

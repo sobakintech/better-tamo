@@ -44,12 +44,12 @@ private fun Modifier.calendarSwipe(key: Any, previous: () -> Unit, next: () -> U
 }
 
 @Composable
-fun TimetableMonthHeader(month: YearMonth, expanded: Boolean, onToggle: () -> Unit, previous: () -> Unit, next: () -> Unit, today: () -> Unit, trailing: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+fun TimetableMonthHeader(month: YearMonth, expanded: Boolean, onToggle: () -> Unit, previous: () -> Unit, next: () -> Unit, today: () -> Unit, showToday: Boolean = true, trailing: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
             Surface(onClick = onToggle, modifier = Modifier.heightIn(min = 48.dp).padding(vertical = 4.dp).testTag(if (expanded) "close-calendar" else "toggle-calendar").semantics { stateDescription = if (expanded) "Išskleistas kalendorius" else "Suskleistas kalendorius" },
                 shape = CircleShape, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.1f).compositeOver(MaterialTheme.colorScheme.primaryContainer), contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
-                Row(Modifier.padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Outlined.CalendarMonth, null, Modifier.size(18.dp))
                     Text(month.format(DateTimeFormatter.ofPattern(if (month.year == LocalDate.now().year) "LLLL" else "yyyy LLLL", Locale.forLanguageTag("lt"))).replaceFirstChar { it.titlecase(Locale.forLanguageTag("lt")) },
                         Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -59,7 +59,7 @@ fun TimetableMonthHeader(month: YearMonth, expanded: Boolean, onToggle: () -> Un
         }
         IconButton(onClick = previous) { Icon(Icons.Outlined.ChevronLeft, if (expanded) "Ankstesnis mėnuo" else "Ankstesnė savaitė") }
         IconButton(onClick = next) { Icon(Icons.Outlined.ChevronRight, if (expanded) "Kitas mėnuo" else "Kita savaitė") }
-        IconButton(onClick = today) { Icon(Icons.Outlined.Today, "Šiandien") }
+        if (showToday) IconButton(onClick = today) { Icon(Icons.Outlined.Today, "Šiandien") }
         trailing()
     }
 }
@@ -145,11 +145,12 @@ fun SchoolCalendarPanel(month: YearMonth, date: LocalDate, onDate: (LocalDate) -
         TimetableMonthHeader(shownMonth, true, onDismiss,
             { scope.launch { pager.animateScrollToPage(pager.targetPage - 1) } },
             { scope.launch { pager.animateScrollToPage(pager.targetPage + 1) } },
-            { onDate(LocalDate.now()) })
+            { onDate(LocalDate.now()) },
+            showToday = date != LocalDate.now() || shownMonth != YearMonth.now())
+        ReadStatus("month") { vm.loadMonth(month, true) }
         HorizontalPager(pager, pageSpacing = 16.dp, key = { it }, verticalAlignment = Alignment.Top) { page ->
             val pageMonth = monthEpoch.plusMonths(page.toLong())
             LazyColumn(modifier = Modifier.fillMaxWidth().then(if (pageMonth == month) Modifier.testTag("calendar-scroll") else Modifier), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (pageMonth == month) item { ReadStatus("month") { vm.loadMonth(month, true) } }
                 item { SchoolMonthGrid(pageMonth, date, onDate) }
                 val events = school.calendarEvents.filter { it.overlaps(pageMonth) }
                 items(events, key = { it.id }) { event ->
@@ -177,19 +178,44 @@ fun SchoolMonthGrid(month: YearMonth, selectedDate: LocalDate, onDate: (LocalDat
                         val weekend = date.dayOfWeek.value >= 6
                         val kinds = school.calendarEvents.filter { it.contains(date) }.map { it.kind }.distinct()
                         val description = listOf(date.toString()) + kinds.map { it.label }
-                        val ink = when { isSelected && weekend -> MaterialTheme.colorScheme.onErrorContainer; weekend -> MaterialTheme.colorScheme.error; isSelected -> MaterialTheme.colorScheme.onPrimary; !currentMonth -> MaterialTheme.colorScheme.outline; else -> MaterialTheme.colorScheme.onSurface }
-                        val dots = dayDots(school, date, when { weekend -> MaterialTheme.colorScheme.error; !currentMonth -> MaterialTheme.colorScheme.outline; else -> MaterialTheme.colorScheme.onSurface })
+                        val isToday = date == today
+                        val ink = when {
+                            isSelected && weekend -> MaterialTheme.colorScheme.onErrorContainer
+                            weekend -> MaterialTheme.colorScheme.error
+                            isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
+                            isToday -> MaterialTheme.colorScheme.primary
+                            !currentMonth -> MaterialTheme.colorScheme.outline
+                            else -> MaterialTheme.colorScheme.onSurface
+                        }
+                        val dots = dayDots(school, date, when {
+                            isSelected && weekend -> MaterialTheme.colorScheme.onErrorContainer
+                            weekend -> MaterialTheme.colorScheme.error
+                            isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
+                            !currentMonth -> MaterialTheme.colorScheme.outline
+                            else -> MaterialTheme.colorScheme.onSurface
+                        })
+                        val tileColor = when {
+                            isSelected && weekend -> MaterialTheme.colorScheme.errorContainer
+                            isSelected -> MaterialTheme.colorScheme.primaryContainer
+                            kinds.isNotEmpty() -> MaterialTheme.colorScheme.secondaryContainer
+                            isToday -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f).compositeOver(MaterialTheme.colorScheme.surfaceContainerLowest)
+                            else -> MaterialTheme.colorScheme.surfaceContainerLowest
+                        }
+                        val border = when {
+                            isSelected -> BorderStroke(1.5.dp, if (weekend) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                            else -> null
+                        }
                         Surface(
                             onClick = { onDate(date) },
                             modifier = Modifier.weight(1f).testTag("calendar-date-$date").semantics { contentDescription = description.joinToString(", "); selected = isSelected },
                             shape = RoundedCornerShape(12.dp),
-                            color = when { isSelected && weekend -> MaterialTheme.colorScheme.errorContainer; isSelected -> MaterialTheme.colorScheme.primary; kinds.isNotEmpty() -> MaterialTheme.colorScheme.secondaryContainer; else -> MaterialTheme.colorScheme.surfaceContainerLowest },
+                            color = tileColor,
                             contentColor = ink,
-                            border = if (date == today && !isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+                            border = border,
                         ) {
-                            Column(Modifier.heightIn(min = 52.dp).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Column(Modifier.heightIn(min = 46.dp).padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
                                 Text(date.dayOfMonth.toString(), style = MaterialTheme.typography.titleSmall)
-                                Text(kinds.joinToString(" ") { it.marker }, style = MaterialTheme.typography.labelSmall)
+                                if (kinds.isNotEmpty()) Text(kinds.joinToString(" ") { it.marker }, style = MaterialTheme.typography.labelSmall)
                                 DayDots(dots)
                             }
                         }

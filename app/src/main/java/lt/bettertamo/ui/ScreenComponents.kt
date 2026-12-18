@@ -63,7 +63,8 @@ fun MonthNavigation(month: YearMonth, select: (YearMonth) -> Unit, refresh: () -
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = { select(month.minusMonths(1)) }) { Icon(Icons.Outlined.ChevronLeft, "Ankstesnis mėnuo") }
         Text(month.format(DateTimeFormatter.ofPattern("yyyy LLLL", Locale.forLanguageTag("lt"))),
-            Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+            Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         IconButton(onClick = { select(month.plusMonths(1)) }) { Icon(Icons.Outlined.ChevronRight, "Kitas mėnuo") }
         IconButton(onClick = { select(YearMonth.now()) }, enabled = month != YearMonth.now()) { Icon(Icons.Outlined.Today, "Šis mėnuo") }
         IconButton(onClick = refresh) { Icon(Icons.Outlined.Refresh, refreshLabel) }
@@ -193,7 +194,7 @@ fun ScreenHeader(title: String, back: (() -> Unit)? = null, subtitle: String? = 
                 Column(Modifier.weight(1f)) {
                     Text(title, style = if (back != null) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-                    if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f), maxLines = 1)
+                    if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
                 actions()
                 if (back == null) ProfileButton()

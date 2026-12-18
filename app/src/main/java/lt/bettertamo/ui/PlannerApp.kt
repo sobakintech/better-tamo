@@ -94,7 +94,11 @@ fun PlannerApp(vm: PlannerViewModel) {
         if (data == null || !ready) {
             Surface(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    if (error == null) CircularProgressIndicator() else Text(error!!, Modifier.padding(32.dp))
+                    if (error == null) CircularProgressIndicator()
+                    else Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Outlined.ErrorOutline, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.error)
+                        Text(error!!, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         } else if (account == null) {
@@ -202,7 +206,7 @@ private fun PlannerContent(state: PlannerState, vm: PlannerViewModel) {
                         modifier = Modifier.testTag("tab-$index"),
                         selected = tab == index, onClick = { selectTab(index) },
                         icon = { TabIcon(icons[index], if (index == 3) unread else 0) },
-                        label = { Text(titles[index], maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible, style = MaterialTheme.typography.labelSmall) },
+                        label = { Text(titles[index], maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp)) },
                         colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer),
                     )
                 }
@@ -230,11 +234,8 @@ private fun PlannerContent(state: PlannerState, vm: PlannerViewModel) {
                             page == "history" -> LessonHistoryScreen(state, ::closePage)
                             page == "schedule" -> WeekScheduleScreen(state, ::closePage)
                             page?.startsWith("subject:") == true -> tabState.SaveableStateProvider(page) {
-                                Column {
-                                    ScreenHeader("Dalykas", ::closePage)
-                                    SubjectDetailScreen(page.removePrefix("subject:"), ::jumpToDay, ::openEntry) { lesson ->
-                                        openRule(lesson.subjectId, resolveSubject(lesson, state.rules).rule?.id, lesson.id)
-                                    }
+                                SubjectDetailScreen(page.removePrefix("subject:"), ::closePage, ::jumpToDay, ::openEntry) { lesson ->
+                                    openRule(lesson.subjectId, resolveSubject(lesson, state.rules).rule?.id, lesson.id)
                                 }
                             }
                             page?.startsWith("message:") == true -> MessageScreen(page.removePrefix("message:"), ::closePage, ::open)
@@ -271,10 +272,12 @@ private fun PlannerContent(state: PlannerState, vm: PlannerViewModel) {
             DetailSheet(onDismiss = { eventDetail = null }) {
                 SmallTag("Mano įvykis", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
                 Text(event.title, style = MaterialTheme.typography.headlineMedium)
-                Text("${event.start}–${event.end}")
-                DetailRow(Icons.Outlined.Repeat, event.weekdays.sorted().joinToString(" · ") { dayShort[it - 1] } + " · kas savaitę")
-                if (event.note.isNotBlank()) Text(event.note)
-                Button(onClick = { eventDetail = null; editingEvent = event.id }, modifier = Modifier.fillMaxWidth()) { Text("Redaguoti įvykį") }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DetailRow(Icons.Outlined.Schedule, "${event.start}–${event.end}")
+                    DetailRow(Icons.Outlined.Repeat, event.weekdays.sorted().joinToString(" · ") { dayShort[it - 1] } + " · kas savaitę")
+                }
+                if (event.note.isNotBlank()) LinkedText(event.note, style = MaterialTheme.typography.bodyLarge)
+                Button(onClick = { eventDetail = null; editingEvent = event.id }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Redaguoti įvykį") }
             }
         }
     }
@@ -347,12 +350,11 @@ private fun TimetableScreen(date: LocalDate, state: PlannerState, selectDate: (L
         Column {
             Surface(color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
                 Column {
-                    TimetableMonthHeader(YearMonth.from(shownDate), false, { monthText = YearMonth.from(shownDate).toString(); expanded = true }, { selectDate(shownDate.minusWeeks(1)) }, { selectDate(shownDate.plusWeeks(1)) }, { selectDate(LocalDate.now()) }) { KeepScreenOnButton(); ProfileButton() }
+                    TimetableMonthHeader(YearMonth.from(shownDate), false, { monthText = YearMonth.from(shownDate).toString(); expanded = true }, { selectDate(shownDate.minusWeeks(1)) }, { selectDate(shownDate.plusWeeks(1)) }, { selectDate(LocalDate.now()) }, showToday = shownDate != LocalDate.now()) { KeepScreenOnButton(); ProfileButton() }
                     TimetableWeekStrip(shownDate, selectDate)
                 }
             }
-            if ("week" in readErrors) ReadStatus("week", showProgress = false) { vm.loadWeek(date, true) }
-            else if ("month" in readErrors) ReadStatus("month", showProgress = false) { vm.loadMonth(YearMonth.from(date), true) }
+            ReadStatus(listOf("week", "month"), showProgress = false) { vm.loadWeek(date, true); vm.loadMonth(YearMonth.from(date), true) }
             HorizontalPager(pager, Modifier.weight(1f), pageSpacing = 16.dp, key = { it }) { page ->
                 val day = pageDay(page)
                 val schoolEvents = school.calendarEvents.filter { it.contains(day) }
@@ -392,7 +394,7 @@ private fun TimetableScreen(date: LocalDate, state: PlannerState, selectDate: (L
             Box(Modifier.fillMaxSize().testTag("calendar-scrim").background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)).clickable(onClickLabel = "Uždaryti kalendorių") { expanded = false })
         }
         AnimatedVisibility(visible = expanded, enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(), exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()) {
-            Surface(modifier = Modifier.fillMaxWidth().heightIn(max = panelHeight), color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer, shadowElevation = 8.dp) {
+            Surface(modifier = Modifier.fillMaxWidth().heightIn(max = panelHeight), shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp), color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer, shadowElevation = 8.dp) {
                 SchoolCalendarPanel(month, date, ::chooseDate, { monthText = it.toString() }) { expanded = false }
             }
         }
@@ -517,7 +519,7 @@ fun LessonCard(title: String, description: String, custom: Boolean = false, star
                 VerticalDivider(Modifier.fillMaxHeight(), color = MaterialTheme.colorScheme.outlineVariant)
             }
             Column(Modifier.weight(1f)) {
-                if (lessonLabel.isNotBlank()) Text(lessonLabel.uppercase(ltLocale), style = MaterialTheme.typography.labelSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, letterSpacing = 0.6.sp, lineHeight = 14.sp), maxLines = 1,
+                if (lessonLabel.isNotBlank()) Text(lessonLabel.uppercase(ltLocale), style = MaterialTheme.typography.labelSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, letterSpacing = 0.6.sp, lineHeight = 14.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     color = if (important) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (custom) Icon(Icons.Outlined.EditCalendar, "Mano įvykis", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -526,7 +528,7 @@ fun LessonCard(title: String, description: String, custom: Boolean = false, star
                 if (description.isNotBlank()) Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = descriptionLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 if (teacher.isNotBlank()) Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Icon(Icons.Outlined.Person, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(teacher, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    Text(teacher, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
                 if (dueHomework || assignedHomework) Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (dueHomework) HomeworkChip(due = true)
@@ -537,8 +539,13 @@ fun LessonCard(title: String, description: String, custom: Boolean = false, star
                 VerticalDivider(Modifier.fillMaxHeight(), color = MaterialTheme.colorScheme.outlineVariant)
                 Column(Modifier.widthIn(min = 36.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
                     marks.forEach { mark ->
+                        val normalized = mark.trim().lowercase()
                         Text(mark, style = MaterialTheme.typography.titleLarge, maxLines = 1,
-                            color = if (mark.toIntOrNull() == null && mark.trim().lowercase().startsWith("n")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                            color = when {
+                                mark.toIntOrNull() == null && normalized.startsWith("n") -> MaterialTheme.colorScheme.error
+                                normalized == "p" -> MaterialTheme.colorScheme.onSurfaceVariant
+                                else -> MaterialTheme.colorScheme.primary
+                            })
                     }
                     formatives.forEach { MarkBadge(it, DiaryKind.FORMATIVE) }
                     NoteIcon(remark)
@@ -548,7 +555,7 @@ fun LessonCard(title: String, description: String, custom: Boolean = false, star
                             "down" -> Icon(Icons.Outlined.ArrowDownward, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.error)
                             "flat" -> Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text(average, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 2.dp))
+                        Text(average, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 2.dp))
                     }
                 }
             }
@@ -573,21 +580,21 @@ internal fun PersonalizationScreen(state: PlannerState, onRule: (LessonRule) -> 
                 }
             }
         }
-        item { SectionTitle("Pamokų pavadinimai", "${state.rules.size} taisyklės") }
+        item { SectionTitle("Pamokų pavadinimai", ruleCountLabel(state.rules.size)) }
         items(state.rules.filter { rule -> sources.none { it.subjectId == rule.subjectId && it.canRename } }, key = { "saved-rule-${it.id}" }) { rule ->
-            Card(onClick = { onRule(rule) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
-                Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Card(onClick = { onRule(rule) }, shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(rule.name, style = MaterialTheme.typography.titleMedium)
                         Text(ruleSummary(rule, sources), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Icon(Icons.Outlined.ChevronRight, null)
+                    Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
         sources.filter { it.canRename }.distinctBy { it.subjectId }.forEach { subject ->
             val rules = state.rules.filter { it.subjectId == subject.subjectId }
-            if (rules.isNotEmpty() || subject.subjectId in listOf("science", "lithuanian")) {
+            if (rules.isNotEmpty()) {
                 item("subject-${subject.subjectId}") {
                     Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -638,6 +645,12 @@ fun ruleSummary(rule: LessonRule, lessons: List<Lesson>): String = when (rule.mo
         val parts = slot.split(":")
         "${dayShort[parts[0].toInt() - 1]} ${parts[1]}"
     }
+}
+
+private fun ruleCountLabel(count: Int) = "$count " + when {
+    count % 10 == 1 && count % 100 != 11 -> "taisyklė"
+    count % 10 in 2..9 && count % 100 !in 12..19 -> "taisyklės"
+    else -> "taisyklių"
 }
 
 @Composable

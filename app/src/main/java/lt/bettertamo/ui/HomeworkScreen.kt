@@ -54,14 +54,14 @@ fun HomeworkScreen(state: PlannerState, toggle: (Homework) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Surface(color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
             Column {
-                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Namų darbai", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
+                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Namų darbai", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).semantics { heading() })
                     Box {
                         Surface(onClick = { menu = true }, shape = CircleShape, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.1f).compositeOver(MaterialTheme.colorScheme.primaryContainer),
                             modifier = Modifier.heightIn(min = 40.dp).semantics { contentDescription = "Laikotarpis: ${if (past) "Praėję" else "Artimiausi"}, $from–$to" }) {
-                            Row(Modifier.padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(if (past) Icons.Outlined.History else Icons.Outlined.Event, null, Modifier.size(18.dp))
-                                Text(if (past) "Praėję" else "Artimiausi", style = MaterialTheme.typography.titleSmall)
+                                Text(if (past) "Praėję" else "Artimiausi", style = MaterialTheme.typography.titleSmall, maxLines = 1)
                                 Icon(Icons.Outlined.ExpandMore, null, Modifier.size(20.dp))
                             }
                         }
@@ -80,8 +80,10 @@ fun HomeworkScreen(state: PlannerState, toggle: (Homework) -> Unit) {
                             }
                         }
                     }
-                    KeepScreenOnButton()
-                    ProfileButton()
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        KeepScreenOnButton()
+                        ProfileButton()
+                    }
                 }
                 if (canTick) HeaderFilters(listOf("Visi" to allWork.size, "Neatlikti" to allWork.size - done, "Atlikti" to done).map { (label, count) -> label to count.takeIf { loaded } }, filter) { filter = it }
             }

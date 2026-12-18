@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -58,7 +59,7 @@ fun LessonHeaderCard(lesson: Lesson, state: PlannerState, container: Color) {
                 VerticalDivider(Modifier.fillMaxHeight(), color = MaterialTheme.colorScheme.outlineVariant)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (lesson.label.isNotBlank()) Text(lesson.label.uppercase(), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp),
+                if (lesson.label.isNotBlank()) Text(lesson.label.uppercase(java.util.Locale.forLanguageTag("lt")), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp),
                     color = if (lesson.highlighted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary)
                 Text(resolveSubject(lesson, state.rules).name, style = MaterialTheme.typography.titleLarge)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -116,7 +117,7 @@ internal fun AttachmentRow(file: SchoolFile) {
             Icon(Icons.Outlined.AttachFile, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(file.name.ifBlank { "Priedas" }, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             if (opening == file.sid) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            else Icon(Icons.Outlined.OpenInNew, "Atidaryti priedą", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            else Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Atidaryti priedą", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
         }
     }
 }
@@ -140,7 +141,7 @@ fun LessonSheet(lesson: Lesson, state: PlannerState, onDismiss: () -> Unit, open
             entries.forEach { detail -> EntryCard(container) { LessonDetailItem(detail) } }
             if (entries.isEmpty()) Text("Šiai pamokai namų darbų, pažymių ar pastabų nėra.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
             Spacer(Modifier.height(4.dp))
-            if (lesson.canRename) Button(onClick = openSubject, modifier = Modifier.fillMaxWidth()) { Text("Visa dalyko informacija") }
+            if (lesson.canRename) Button(onClick = openSubject, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Visa dalyko informacija") }
         }
     }
 }

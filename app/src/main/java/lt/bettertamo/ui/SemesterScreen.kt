@@ -43,43 +43,39 @@ fun SubjectsOverview(openSubject: (String) -> Unit) {
     val semesterComplete = selected?.let { readComplete("semester", it.id) } ?: false
     val yearComplete = readComplete("year", schoolYearStart().toString())
     val periodsComplete = readComplete("periods")
-    PullToRefreshBox(
-        isRefreshing = listOf("periods", "semester", "year").any { it in loading },
-        onRefresh = { vm.loadPeriods(true); selected?.let { vm.loadSemester(it.id, true) }; vm.loadSchoolYear(true); vm.loadRankings(true) },
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        LazyColumn(Modifier.fillMaxSize().testTag("grades-list"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item {
-                Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) {
-                        Surface(onClick = { menu = true }, enabled = periods.isNotEmpty(), shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp).semantics { contentDescription = "Laikotarpis: ${selected?.title ?: "nepasirinktas"}" }) {
-                            Row(Modifier.padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Outlined.DateRange, null, Modifier.size(18.dp))
-                                Text(selected?.title ?: "Laikotarpis", style = MaterialTheme.typography.titleSmall)
-                                Icon(Icons.Outlined.ExpandMore, null, Modifier.size(20.dp))
-                            }
-                        }
-                        DropdownMenu(menu, { menu = false }) {
-                            periods.forEach { period ->
-                                DropdownMenuItem(text = { Text(period.title) }, onClick = { vm.chosenPeriod.value = period.id; menu = false },
-                                    trailingIcon = if (period.id == selected?.id) ({ Icon(Icons.Outlined.Check, null) }) else null)
-                            }
-                        }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                Surface(onClick = { menu = true }, enabled = periods.isNotEmpty(), shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.semantics { contentDescription = "Laikotarpis: ${selected?.title ?: "nepasirinktas"}" }) {
+                    Row(Modifier.padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Outlined.DateRange, null, Modifier.size(18.dp))
+                        Text(selected?.title ?: "Laikotarpis", style = MaterialTheme.typography.titleSmall)
+                        Icon(Icons.Outlined.ExpandMore, null, Modifier.size(20.dp))
+                    }
+                }
+                DropdownMenu(menu, { menu = false }) {
+                    periods.forEach { period ->
+                        DropdownMenuItem(text = { Text(period.title) }, onClick = { vm.chosenPeriod.value = period.id; menu = false },
+                            trailingIcon = if (period.id == selected?.id) ({ Icon(Icons.Outlined.Check, null) }) else null)
                     }
                 }
             }
-            item {
-                Column {
-                    ReadStatus("periods", showProgress = false) { vm.loadPeriods(true) }
-                    ReadStatus("semester", showProgress = false) { selected?.let { vm.loadSemester(it.id, true) } }
-                    ReadStatus("year", showProgress = false) { vm.loadSchoolYear(true) }
+        }
+        ReadStatus(listOf("periods", "semester", "year"), showProgress = false) {
+            vm.loadPeriods(true); selected?.let { vm.loadSemester(it.id, true) }; vm.loadSchoolYear(true)
+        }
+        PullToRefreshBox(
+            isRefreshing = listOf("periods", "semester", "year").any { it in loading },
+            onRefresh = { vm.loadPeriods(true); selected?.let { vm.loadSemester(it.id, true) }; vm.loadSchoolYear(true); vm.loadRankings(true) },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
+            LazyColumn(Modifier.fillMaxSize().testTag("grades-list"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (subjects.isNotEmpty()) item { OverviewCard(overall, subjects.count { it.average != null }, yearDiary, rankings[""]) }
+                items(subjects, key = { it.name }) { subject -> SubjectRow(subject, rankings[rankingKey(subject.name)]) { openSubject(subject.name) } }
+                if (subjects.isEmpty() && (semesterComplete || (periods.isEmpty() && periodsComplete)) && yearComplete) item {
+                    EmptyPanel(Icons.Outlined.School, "Pažymių nėra", "Pasirinktu laikotarpiu dalykų suvestinės nėra.")
                 }
-            }
-            if (subjects.isNotEmpty()) item { OverviewCard(overall, subjects.count { it.average != null }, yearDiary, rankings[""]) }
-            items(subjects, key = { it.name }) { subject -> SubjectRow(subject, rankings[rankingKey(subject.name)]) { openSubject(subject.name) } }
-            if (subjects.isEmpty() && (semesterComplete || (periods.isEmpty() && periodsComplete)) && yearComplete) item {
-                EmptyPanel(Icons.Outlined.School, "Pažymių nėra", "Pasirinktu laikotarpiu dalykų suvestinės nėra.")
             }
         }
     }
@@ -93,7 +89,7 @@ private fun OverviewCard(overall: Double?, graded: Int, diary: List<DiaryEntry>,
     Card(Modifier.padding(bottom = 8.dp).fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
         Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(formatAverage(overall), style = MaterialTheme.typography.headlineLarge, color = averageColor(overall), modifier = Modifier.testTag("overall-average"))
+                Text(formatAverage(overall), style = MaterialTheme.typography.headlineLarge, color = averageColor(overall), maxLines = 1, softWrap = false, modifier = Modifier.testTag("overall-average"))
                 Text("Bendras vidurkis", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -117,13 +113,17 @@ private fun SubjectRow(subject: SubjectOverview, ranking: Ranking?, onClick: () 
                 if (subject.teacher.isNotBlank()) Text(subject.teacher, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 if (recent.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     recent.forEach { entry ->
-                        if (entry.kind == DiaryKind.FORMATIVE) SmallTag("(${entry.value})", MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.primary)
+                        if (entry.kind == DiaryKind.FORMATIVE) Surface(shape = androidx.compose.foundation.shape.CircleShape, color = androidx.compose.ui.graphics.Color.Transparent, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary)) {
+                            Box(Modifier.defaultMinSize(minWidth = 24.dp, minHeight = 24.dp).padding(horizontal = 6.dp, vertical = 2.dp), contentAlignment = Alignment.Center) {
+                                Text(entry.value, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                            }
+                        }
                         else SmallTag(entry.value, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
                     }
                 }
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text(formatAverage(subject.average), style = MaterialTheme.typography.titleLarge, color = averageColor(subject.average))
+                Text(formatAverage(subject.average), style = MaterialTheme.typography.titleLarge, color = averageColor(subject.average), maxLines = 1, softWrap = false)
                 if (subject.finalGrade.isNotBlank()) Text("Išvesta: ${subject.finalGrade}", style = MaterialTheme.typography.labelMedium)
                 ranking?.let { Text("${it.position} iš ${it.total} vieta", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }

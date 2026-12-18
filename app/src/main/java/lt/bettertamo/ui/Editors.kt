@@ -52,7 +52,9 @@ fun RuleEditor(subjectId: String, existing: LessonRule?, seedLesson: Lesson?, ru
         Text("Kurias pamokas pervadinti?", style = MaterialTheme.typography.titleMedium)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             listOf(MatchMode.SLOTS to "Pagal savaitę", MatchMode.TEACHER to "Pagal mokytoją").forEachIndexed { index, (value, label) ->
-                SegmentedButton(selected = mode == value, onClick = { modeName = value.name }, shape = SegmentedButtonDefaults.itemShape(index, 2)) { Text(label) }
+                SegmentedButton(selected = mode == value, onClick = { modeName = value.name }, shape = SegmentedButtonDefaults.itemShape(index, 2)) {
+                    Text(label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
             }
         }
         if (mode == MatchMode.SLOTS) {
@@ -75,7 +77,9 @@ fun RuleEditor(subjectId: String, existing: LessonRule?, seedLesson: Lesson?, ru
             }
         } else {
             Text("Visos šio dalyko pamokos su pasirinktu mokytoju.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            lessons.filter { it.teacherId.isNotBlank() }.distinctBy { it.teacherId }.forEach { lesson ->
+            val teachers = lessons.filter { it.teacherId.isNotBlank() }.distinctBy { it.teacherId }
+            if (teachers.isEmpty()) Text("Šio dalyko mokytojų duomenų nerasta.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            teachers.forEach { lesson ->
                 Surface(onClick = { teacher = lesson.teacherId }, shape = RoundedCornerShape(16.dp), color = if (teacher == lesson.teacherId) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         RadioButton(selected = teacher == lesson.teacherId, onClick = null)

@@ -69,7 +69,7 @@ fun EventsScreen(openEntry: (DiaryEntry) -> Unit) {
         PullToRefreshBox(isRefreshing = channel in loading, onRefresh = { refresh() }, modifier = Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(Modifier.fillMaxSize().semantics {
                 customActions = listOf(CustomAccessibilityAction("Atnaujinti įvykius") { refresh(); true })
-            }, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            }, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 listTopAnchor()
                 items.groupBy { it.date }.entries.sortedByDescending { it.key }.forEach { (date, entries) ->
                     if (date != null) item("day-$date") { DayHeading(date) }
@@ -92,10 +92,14 @@ fun EventsScreen(openEntry: (DiaryEntry) -> Unit) {
 internal fun NoticeRow(notice: SchoolNotice, showDate: Boolean = false, onClick: (() -> Unit)? = null) {
     val format = DateTimeFormatter.ofPattern("MM.dd")
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
+    val marked = notice.kind in setOf(NoticeKind.GRADE, NoticeKind.FORMATIVE, NoticeKind.ATTENDANCE)
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shape = shape, modifier = if (onClick != null) Modifier.clip(shape).clickable(onClick = onClick) else Modifier) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.width(44.dp).padding(top = 2.dp), contentAlignment = Alignment.TopCenter) { NoticeMark(notice) }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 14.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) { NoticeMark(notice) }
+            VerticalDivider(Modifier.fillMaxHeight().heightIn(min = 28.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (notice.subject.isNotBlank()) Text(notice.subject, style = MaterialTheme.typography.titleMedium)
                 val date = notice.date?.takeIf { showDate }?.let { "${it.format(format)} ${dayShort[it.dayOfWeek.value - 1]}" }
                 val value = notice.value.takeIf { notice.kind in remarkKinds && it.isNotBlank() }
@@ -106,14 +110,13 @@ internal fun NoticeRow(notice: SchoolNotice, showDate: Boolean = false, onClick:
                 if (notice.teacher.isNotBlank()) Text(notice.teacher, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val entered = listOf("Įrašyta", notice.time).filter { it.isNotBlank() }.joinToString(" ")
                 val intoLesson = notice.lessonDate?.let { "$entered į ${lessonLabel(it)}" }
-                val marked = notice.kind in setOf(NoticeKind.GRADE, NoticeKind.FORMATIVE, NoticeKind.ATTENDANCE)
                 val text = when (notice.kind) {
                     NoticeKind.GRADE -> intoLesson.orEmpty()
                     NoticeKind.ATTENDANCE -> intoLesson ?: attendanceLabel(notice.value)
                     NoticeKind.FORMATIVE -> listOfNotNull(listOf("Kaupiamasis", notice.text).filter { it.isNotBlank() }.joinToString(" · "), intoLesson).joinToString("\n")
                     else -> notice.text
                 }
-                if (text.isNotBlank()) LinkedText(text, color = if (marked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                if (text.isNotBlank()) LinkedText(text, style = MaterialTheme.typography.bodyMedium, color = if (marked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
                 val footer = listOfNotNull(entered.takeIf { notice.time.isNotBlank() && (!marked || intoLesson == null) }, notice.deadline?.let { "Atlikti iki ${it.format(format)}" })
                 if (footer.isNotEmpty()) Text(footer.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

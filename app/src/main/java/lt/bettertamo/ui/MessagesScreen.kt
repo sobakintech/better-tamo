@@ -78,6 +78,12 @@ private fun messageDate(value: LocalDateTime?): String {
     }
 }
 
+private fun avatarInitials(header: MessageHeader) =
+    header.avatar.ifBlank { header.person.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1) } }
+
+@Composable
+private fun starTint() = if (isDarkTheme) Color(0xFFF5B301) else Color(0xFFD49200)
+
 @Composable
 private fun Avatar(text: String, highlighted: Boolean, size: androidx.compose.ui.unit.Dp = 40.dp, tamoLogo: Boolean = false) {
     if (tamoLogo) return Image(painterResource(lt.bettertamo.R.drawable.ic_tamo_logo), "TAMO", Modifier.size(size))
@@ -156,7 +162,7 @@ fun MessagesScreen(open: (String) -> Unit) {
             }
             ReadStatus("messages", showProgress = false) { vm.loadMessages(folder, query, true) }
             PullToRefreshBox(isRefreshing = "messages" in loading, onRefresh = { vm.loadMessages(folder, query, true) }, modifier = Modifier.weight(1f).fillMaxWidth()) {
-                LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listTopAnchor()
                     if (complete && shown.isEmpty()) item {
                         EmptyPanel(Icons.Outlined.Inbox, if (query.isNotEmpty()) "Nieko nerasta" else "Pranešimų nėra", if (query.isNotEmpty()) "Pabandyk kitą paieškos žodį." else "Šiame aplanke pranešimų nėra.")
@@ -169,9 +175,8 @@ fun MessagesScreen(open: (String) -> Unit) {
                 }
             }
         }
-        ExtendedFloatingActionButton(onClick = { open("compose:/Messages/New") }, icon = { Icon(Icons.Outlined.Edit, null) }, text = { Text("Rašyti") },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp), expanded = !list.canScrollBackward,
-            elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp))
+        if (selected.isEmpty()) ExtendedFloatingActionButton(onClick = { open("compose:/Messages/New") }, icon = { Icon(Icons.Outlined.Edit, null) }, text = { Text("Rašyti") },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp), expanded = !list.canScrollBackward)
     }
 }
 
@@ -193,14 +198,15 @@ private fun MessageRow(header: MessageHeader, selected: Boolean, onClick: () -> 
         else -> MaterialTheme.colorScheme.surfaceContainerLowest
     }
     Card(shape = shape, colors = CardDefaults.cardColors(containerColor = container), modifier = Modifier.clip(shape).combinedClickable(onLongClickLabel = "Pasirinkti", onLongClick = onLongClick, onClick = onClick)) {
-        Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = if (header.sent) 14.dp else 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (selected) Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(40.dp)) {
                 Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Check, "Pasirinkta") }
-            } else Avatar(header.avatar.ifBlank { header.person.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1) } }, unread, tamoLogo = header.tamoLogo)
+            } else Avatar(avatarInitials(header), unread, tamoLogo = header.tamoLogo)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(header.person, style = MaterialTheme.typography.titleSmall.copy(fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    if (header.attachments) Icon(Icons.Outlined.AttachFile, "Yra priedų", Modifier.size(16.dp).padding(end = 2.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(8.dp))
+                    if (header.attachments) Icon(Icons.Outlined.AttachFile, "Yra priedų", Modifier.padding(end = 4.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(messageDate(header.date), style = MaterialTheme.typography.labelMedium, color = if (unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -210,7 +216,7 @@ private fun MessageRow(header: MessageHeader, selected: Boolean, onClick: () -> 
                 if (header.sent && header.recipientCount != null && header.readCount != null) Text("Perskaitė ${header.readCount} iš ${header.recipientCount}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (!header.sent) IconButton(onClick = onStar, modifier = Modifier.semantics { contentDescription = if (header.starred) "Nuimti žymę" else "Pažymėti žvaigždute" }) {
-                Icon(if (header.starred) Icons.Filled.Star else Icons.Outlined.StarOutline, null, tint = if (header.starred) Color(0xFFF5B301) else MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(if (header.starred) Icons.Filled.Star else Icons.Outlined.StarOutline, null, tint = if (header.starred) starTint() else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -225,7 +231,7 @@ private fun ImportantMark(style: TextStyle) {
 private fun DeleteDialog(count: Int, restorable: Boolean, dismiss: () -> Unit, confirm: () -> Unit) {
     AlertDialog(onDismissRequest = dismiss, title = { Text(if (count == 1) "Ištrinti pranešimą?" else "Ištrinti pranešimus ($count)?") },
         text = if (restorable) ({ Text("Juos bus galima atkurti iš aplanko „Ištrinti“.") }) else null,
-        confirmButton = { TextButton(onClick = { dismiss(); confirm() }) { Text("Ištrinti") } },
+        confirmButton = { TextButton(onClick = { dismiss(); confirm() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Ištrinti") } },
         dismissButton = { TextButton(onClick = dismiss) { Text("Atšaukti") } })
 }
 
@@ -311,7 +317,7 @@ fun MessageScreen(sid: String, back: () -> Unit, open: (String) -> Unit) {
     val detail by vm.message.collectAsStateWithLifecycle()
     val loading by vm.loading.collectAsStateWithLifecycle()
     val header = detail?.header?.takeIf { it.sid == sid } ?: messages.find { it.sid == sid }
-    LaunchedEffect(sid) { messages.find { it.sid == sid }?.let(vm::openMessage) ?: back() }
+    LaunchedEffect(sid) { header?.let(vm::openMessage) ?: back() }
     val current = detail?.takeIf { it.header.sid == sid }
     val uri = LocalUriHandler.current
     var confirmDelete by remember { mutableStateOf(false) }
@@ -320,7 +326,7 @@ fun MessageScreen(sid: String, back: () -> Unit, open: (String) -> Unit) {
         ScreenHeader(if (header?.sent == true) "Išsiųstas pranešimas" else "Pranešimas", back, actions = {
             if (header != null && !header.sent && !header.deleted) {
                 IconButton(onClick = { vm.starMessage(header) }) {
-                    Icon(if (header.starred) Icons.Filled.Star else Icons.Outlined.StarOutline, if (header.starred) "Nuimti žymę" else "Pažymėti žvaigždute", tint = if (header.starred) Color(0xFFF5B301) else MaterialTheme.colorScheme.onPrimaryContainer)
+                    Icon(if (header.starred) Icons.Filled.Star else Icons.Outlined.StarOutline, if (header.starred) "Nuimti žymę" else "Pažymėti žvaigždute", tint = if (header.starred) starTint() else MaterialTheme.colorScheme.onPrimaryContainer)
                 }
                 IconButton(onClick = { vm.markUnread(header); back() }) { Icon(Icons.Outlined.MarkEmailUnread, "Pažymėti kaip neskaitytą") }
             }
@@ -336,7 +342,7 @@ fun MessageScreen(sid: String, back: () -> Unit, open: (String) -> Unit) {
             }
             Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Avatar(header.avatar, false, tamoLogo = header.tamoLogo)
+                    Avatar(avatarInitials(header), false, tamoLogo = header.tamoLogo)
                     Column(Modifier.weight(1f)) {
                         Text(if (header.sent) "Kam: ${header.person}" else header.person, style = MaterialTheme.typography.titleSmall)
                         if (header.personTitle.isNotBlank()) Text(header.personTitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -345,7 +351,7 @@ fun MessageScreen(sid: String, back: () -> Unit, open: (String) -> Unit) {
                     Text(header.date?.format(fullDate).orEmpty(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            if (!header.sent && header.replyMode == 0) Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer) {
+            if (!header.sent && header.replyMode == 0) Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Outlined.Info, null)
                     Text("Į šį pranešimą nėra galimybės atsakyti, nes siuntėjas pasirinko tokį nustatymą.", style = MaterialTheme.typography.bodyMedium)
@@ -359,7 +365,7 @@ fun MessageScreen(sid: String, back: () -> Unit, open: (String) -> Unit) {
                     val opening by vm.openingFile.collectAsStateWithLifecycle()
                     Text("Priedai", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
                     current.files.forEach { file ->
-                        Surface(onClick = { vm.openFile(file) }, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                        Surface(onClick = { vm.openFile(file) }, enabled = opening == null, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
                             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Icon(Icons.Outlined.AttachFile, null, tint = MaterialTheme.colorScheme.primary)
                                 Text(file.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -376,15 +382,18 @@ fun MessageScreen(sid: String, back: () -> Unit, open: (String) -> Unit) {
                 }
             }
         }
-        if (!header.sent && header.replyMode >= 1) Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { open("compose:/Messages/Reply/${header.id}") }, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.AutoMirrored.Outlined.Reply, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Atsakyti")
-                }
-                if (header.replyMode == 2) OutlinedButton(onClick = { open("compose:/Messages/ReplyAll/${header.id}") }, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.AutoMirrored.Outlined.ReplyAll, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Visiems")
+        if (!header.sent && header.replyMode >= 1) Column {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = { open("compose:/Messages/Reply/${header.id}") }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.AutoMirrored.Outlined.Reply, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Atsakyti")
+                    }
+                    if (header.replyMode == 2) OutlinedButton(onClick = { open("compose:/Messages/ReplyAll/${header.id}") }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.AutoMirrored.Outlined.ReplyAll, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Visiems")
+                    }
                 }
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         }
     }
 }

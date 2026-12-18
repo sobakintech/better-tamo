@@ -46,6 +46,7 @@ fun LiveGradesScreen(openSubject: (String) -> Unit, openEntry: (DiaryEntry) -> U
 private fun DiaryTab(openEntry: (DiaryEntry) -> Unit) {
     val vm = LocalPlanner.current
     val school = LocalSchoolData.current
+    val loading by vm.loading.collectAsStateWithLifecycle()
     var monthText by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
     val month = YearMonth.parse(monthText)
     RefreshOnResume(month) { vm.loadDiary(month) }
@@ -55,17 +56,19 @@ private fun DiaryTab(openEntry: (DiaryEntry) -> Unit) {
     val diary = school.diary.filter { YearMonth.from(it.date) == month }
     val names = remember(diary, school.lessons, yearLessons, rules) { entryLessonNames(diary, school.lessons, yearLessons, rules) }
     val complete = readComplete("diary", month.toString())
-    Column {
+    Column(Modifier.fillMaxSize()) {
         MonthNavigation(month, { monthText = it.toString() }, { vm.loadDiary(month, true) }, "Atnaujinti pažymius")
-        ReadStatus("diary") { vm.loadDiary(month, true) }
-        DiaryList(month, diary, names, complete, openEntry)
+        ReadStatus("diary", showProgress = false) { vm.loadDiary(month, true) }
+        PullToRefreshBox(isRefreshing = "diary" in loading, onRefresh = { vm.loadDiary(month, true) }, modifier = Modifier.weight(1f).fillMaxWidth()) {
+            DiaryList(month, diary, names, complete, openEntry)
+        }
     }
 }
 
 @Composable
 internal fun DiaryList(month: YearMonth, diary: List<DiaryEntry>, names: Map<String, String>, complete: Boolean, openEntry: (DiaryEntry) -> Unit) {
     val listState = rememberSaveable(month, saver = LazyListState.Saver) { LazyListState() }
-    LazyColumn(Modifier.testTag("diary-list"), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.fillMaxSize().testTag("diary-list"), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         listTopAnchor()
         diary.groupBy { it.date }.toSortedMap(reverseOrder()).forEach { (date, entries) ->
             item("day-$date") { DayHeading(date) }
@@ -76,7 +79,7 @@ internal fun DiaryList(month: YearMonth, diary: List<DiaryEntry>, names: Map<Str
 }
 
 @Composable
-fun SubjectDetailScreen(name: String, openDate: (java.time.LocalDate) -> Unit, openEntry: (DiaryEntry) -> Unit, rename: (Lesson) -> Unit) {
+fun SubjectDetailScreen(name: String, back: () -> Unit, openDate: (java.time.LocalDate) -> Unit, openEntry: (DiaryEntry) -> Unit, rename: (Lesson) -> Unit) {
     val vm = LocalPlanner.current
     val school = LocalSchoolData.current
     val periods by vm.periods.collectAsStateWithLifecycle()
@@ -113,113 +116,107 @@ fun SubjectDetailScreen(name: String, openDate: (java.time.LocalDate) -> Unit, o
     val remarks = feed.filter { it.kind in setOf(NoticeKind.PRAISE, NoticeKind.REMARK, NoticeKind.COMMENT) && it.subject == name }.sortedByDescending { it.date }
     val yearComplete = readComplete("year", schoolYearStart().toString())
     val container = MaterialTheme.colorScheme.surfaceContainerLowest
-    PullToRefreshBox(
-        isRefreshing = "year" in loading || "semester" in loading,
-        onRefresh = { vm.loadSchoolYear(true); period?.let { vm.loadSemester(it.id, true) }; vm.loadFeed(true); vm.loadUpcoming(true); vm.loadYearLessons(true); vm.loadRankings(true) },
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item {
-                Column(Modifier.padding(start = 4.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(name, style = MaterialTheme.typography.headlineSmall)
-                    subject?.teacher?.takeIf { it.isNotBlank() }?.let { DetailRow(Icons.Outlined.Person, it) }
-                }
-            }
-            item {
-                Column {
-                    ReadStatus("semester", showProgress = false) { period?.let { vm.loadSemester(it.id, true) } }
-                    ReadStatus("year", showProgress = false) { vm.loadSchoolYear(true) }
-                }
-            }
-            item {
-                Surface(shape = RoundedCornerShape(20.dp), color = container) {
-                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Vidurkis", style = MaterialTheme.typography.titleMedium)
-                                Text(if (subject?.fromSemester == true) period?.title.orEmpty() else "Pagal dienyno pažymius", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader(name, back, subtitle = subject?.teacher?.takeIf { it.isNotBlank() })
+        ReadStatus(listOf("semester", "year", "year-lessons"), showProgress = false) {
+            vm.loadSchoolYear(true); period?.let { vm.loadSemester(it.id, true) }; vm.loadYearLessons(true)
+        }
+        PullToRefreshBox(
+            isRefreshing = "year" in loading || "semester" in loading,
+            onRefresh = { vm.loadSchoolYear(true); period?.let { vm.loadSemester(it.id, true) }; vm.loadFeed(true); vm.loadUpcoming(true); vm.loadYearLessons(true); vm.loadRankings(true) },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    Surface(shape = RoundedCornerShape(20.dp), color = container) {
+                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Vidurkis", style = MaterialTheme.typography.titleMedium)
+                                    Text(if (subject?.fromSemester == true) period?.title.orEmpty() else "Pagal dienyno pažymius", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text(formatAverage(subject?.average), style = MaterialTheme.typography.headlineLarge, color = averageColor(subject?.average), maxLines = 1, softWrap = false, modifier = Modifier.testTag("subject-average"))
                             }
-                            Text(formatAverage(subject?.average), style = MaterialTheme.typography.headlineLarge, color = averageColor(subject?.average), modifier = Modifier.testTag("subject-average"))
+                            subject?.average?.let { LinearProgressIndicator(progress = { (it / 10.0).toFloat() }, modifier = Modifier.fillMaxWidth(), color = averageColor(it), drawStopIndicator = {}) }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SubjectStat("Pažymiai", marks.size.toString(), Modifier.weight(1f))
+                                SubjectStat("Kaupiamieji", formatives.size.toString(), Modifier.weight(1f))
+                                SubjectStat("Praleista", attendance.count { it.missed }.toString(), Modifier.weight(1f))
+                            }
+                            if (subject?.finalGrade?.isNotBlank() == true) Text("Išvesta: ${subject.finalGrade}", style = MaterialTheme.typography.titleMedium)
                         }
-                        subject?.average?.let { LinearProgressIndicator(progress = { (it / 10.0).toFloat() }, modifier = Modifier.fillMaxWidth(), color = averageColor(it), drawStopIndicator = {}) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SubjectStat("Pažymiai", marks.size.toString(), Modifier.weight(1f))
-                            SubjectStat("Kaupiamieji", formatives.size.toString(), Modifier.weight(1f))
-                            SubjectStat("Praleista", attendance.count { it.missed }.toString(), Modifier.weight(1f))
-                        }
-                        if (subject?.finalGrade?.isNotBlank() == true) Text("Išvesta: ${subject.finalGrade}", style = MaterialTheme.typography.titleMedium)
                     }
                 }
-            }
-            split?.let { item { LessonSplitCard(it, container) } }
-            rankings[rankingKey(name)]?.let { ranking -> item { RankingCard(ranking, container) } }
-            if (weekly.isNotEmpty()) {
-                item { SubjectSection("Savaitės pamokos") }
-                item {
-                    Surface(shape = RoundedCornerShape(16.dp), color = container) {
-                        Column(Modifier.padding(vertical = 6.dp)) {
-                            weekly.forEachIndexed { index, lesson ->
-                                if (index > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    Text(dayLong[lesson.weekday - 1], style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
-                                        color = if (lesson.date == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                                    if (lesson.slot > 0) Text("${lesson.slot} pamoka", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    if (lesson.start.isNotBlank()) Text("${lesson.start}–${lesson.end}", style = MaterialTheme.typography.bodyMedium)
+                split?.let { item { LessonSplitCard(it, container) } }
+                rankings[rankingKey(name)]?.let { ranking -> item { RankingCard(ranking, container) } }
+                if (weekly.isNotEmpty()) {
+                    item { SubjectSection("Savaitės pamokos") }
+                    item {
+                        Surface(shape = RoundedCornerShape(16.dp), color = container) {
+                            Column(Modifier.padding(vertical = 6.dp)) {
+                                weekly.forEachIndexed { index, lesson ->
+                                    if (index > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                        Text(dayLong[lesson.weekday - 1], style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
+                                            color = if (lesson.date == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                                        if (lesson.slot > 0) Text("${lesson.slot} pamoka", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (lesson.start.isNotBlank()) Text("${lesson.start}–${lesson.end}", style = MaterialTheme.typography.bodyMedium)
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-            if (tests.isNotEmpty()) {
-                item { SubjectSection("Artimiausi atsiskaitymai") }
-                items(tests, key = { "test-${it.id}" }) { event -> SubjectTestRow(event, name, testNames[event.id]) { openDate(event.start) } }
-            }
-            if (formatives.isNotEmpty()) {
-                item { SubjectSection("Kaupiamieji") }
-                if (unused.isNotEmpty()) item {
-                    EntryCard(container) {
-                        Text("Nepanaudoti", style = MaterialTheme.typography.titleMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            formativeStats(unused).forEach { (label, value) -> SubjectStat(label, value, Modifier.weight(1f)) }
+                if (tests.isNotEmpty()) {
+                    item { SubjectSection("Artimiausi atsiskaitymai") }
+                    items(tests, key = { "test-${it.id}" }) { event -> SubjectTestRow(event, name, testNames[event.id]) { openDate(event.start) } }
+                }
+                if (formatives.isNotEmpty()) {
+                    item { SubjectSection("Kaupiamieji") }
+                    if (unused.isNotEmpty()) item {
+                        EntryCard(container) {
+                            Text("Nepanaudoti", style = MaterialTheme.typography.titleMedium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                formativeStats(unused).forEach { (label, value) -> SubjectStat(label, value, Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                    items(formatives, key = { "formative-${it.id}" }) { entry ->
+                        DiaryRow(entry, { openEntry(entry) }, showSubject = false, lessonName = names[entry.id]) {
+                            when (entry.converted) {
+                                false -> SmallTag("Nepanaudotas", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+                                true -> SmallTag("Panaudotas", MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurfaceVariant)
+                                null -> {}
+                            }
                         }
                     }
                 }
-                items(formatives, key = { "formative-${it.id}" }) { entry ->
-                    DiaryRow(entry, { openEntry(entry) }, showSubject = false, lessonName = names[entry.id]) {
-                        when (entry.converted) {
-                            false -> SmallTag("Nepanaudotas", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
-                            true -> SmallTag("Panaudotas", MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurfaceVariant)
-                            null -> {}
+                item { SubjectSection("Pažymiai šiais mokslo metais") }
+                items(marks, key = { "mark-${it.id}" }) { entry -> DiaryRow(entry, { openEntry(entry) }, showSubject = false, lessonName = names[entry.id]) }
+                if (marks.isEmpty() && yearComplete) item { SubjectEmpty("Šio dalyko pažymių dar nėra.") }
+                if (lessons.isNotEmpty() || "year-lessons" in loading) {
+                    item { SubjectSection("Pamokų istorija" + if (lessons.isNotEmpty()) " (${lessons.size})" else "") }
+                    if (lessons.isEmpty() && "year-lessons" in loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                    items(if (allLessons) lessons else lessons.take(5), key = { "lesson-${it.id}" }) { record -> SubjectLessonRow(record, lessonNames[record.id]?.takeIf { it != name }) { openDate(record.date) } }
+                    if (lessons.size > 5) item {
+                        TextButton(onClick = { allLessons = !allLessons }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (allLessons) "Rodyti mažiau" else "Rodyti visas pamokas (${lessons.size})")
                         }
                     }
                 }
-            }
-            item { SubjectSection("Pažymiai šiais mokslo metais") }
-            items(marks, key = { "mark-${it.id}" }) { entry -> DiaryRow(entry, { openEntry(entry) }, showSubject = false, lessonName = names[entry.id]) }
-            if (marks.isEmpty() && yearComplete) item { SubjectEmpty("Šio dalyko pažymių dar nėra.") }
-            if (lessons.isNotEmpty() || "year-lessons" in loading) {
-                item { SubjectSection("Pamokų istorija" + if (lessons.isNotEmpty()) " (${lessons.size})" else "") }
-                item { ReadStatus("year-lessons") { vm.loadYearLessons(true) } }
-                items(if (allLessons) lessons else lessons.take(5), key = { "lesson-${it.id}" }) { record -> SubjectLessonRow(record, lessonNames[record.id]?.takeIf { it != name }) { openDate(record.date) } }
-                if (lessons.size > 5) item {
-                    TextButton(onClick = { allLessons = !allLessons }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (allLessons) "Rodyti mažiau" else "Rodyti visas pamokas (${lessons.size})")
-                    }
+                if (remarks.isNotEmpty()) {
+                    item { SubjectSection("Pastabos ir pagyrimai") }
+                    items(remarks, key = { "remark-${it.id}" }) { notice -> NoticeRow(notice, showDate = true) }
                 }
-            }
-            if (remarks.isNotEmpty()) {
-                item { SubjectSection("Pastabos ir pagyrimai") }
-                items(remarks, key = { "remark-${it.id}" }) { notice -> NoticeRow(notice, showDate = true) }
-            }
-            if (attendance.isNotEmpty()) {
-                item { SubjectSection("Lankomumas") }
-                items(attendance, key = { "attendance-${it.id}" }) { entry -> DiaryRow(entry, { openEntry(entry) }, showSubject = false, lessonName = names[entry.id]) }
-            }
-            school.lessons.filter { it.subject == name && it.canRename }.maxByOrNull { it.date ?: java.time.LocalDate.MIN }?.let { lesson ->
-                item {
-                    TextButton(onClick = { rename(lesson) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                        Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Pervadinti pamokas")
+                if (attendance.isNotEmpty()) {
+                    item { SubjectSection("Lankomumas") }
+                    items(attendance, key = { "attendance-${it.id}" }) { entry -> DiaryRow(entry, { openEntry(entry) }, showSubject = false, lessonName = names[entry.id]) }
+                }
+                school.lessons.filter { it.subject == name && it.canRename }.maxByOrNull { it.date ?: java.time.LocalDate.MIN }?.let { lesson ->
+                    item {
+                        TextButton(onClick = { rename(lesson) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                            Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Pervadinti pamokas")
+                        }
                     }
                 }
             }
@@ -244,14 +241,15 @@ internal fun RankingCard(ranking: Ranking, container: Color) {
             val low = (ranking.averages.minOrNull() ?: 0.0).coerceAtMost(ranking.averages.maxOrNull() ?: 0.0)
             val floor = (low - 1.0).coerceAtLeast(0.0)
             androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(56.dp).clearAndSetSemantics {}) {
-                val gap = 2.dp.toPx()
-                val width = (size.width - gap * (ranking.total - 1)) / ranking.total
+                val gap = if (ranking.total > 30) 1.dp.toPx() else 2.dp.toPx()
+                val width = ((size.width - gap * (ranking.total - 1)) / ranking.total).coerceAtLeast(1f)
+                val radius = minOf(width / 3f, 6.dp.toPx())
                 val top = ranking.averages.maxOrNull() ?: 10.0
                 ranking.averages.forEachIndexed { index, value ->
                     val share = if (top <= floor) 1f else ((value - floor) / (top - floor)).toFloat().coerceIn(0.08f, 1f)
                     val height = size.height * share
                     drawRoundRect(if (index == ranking.position - 1) primary else others, androidx.compose.ui.geometry.Offset(index * (width + gap), size.height - height),
-                        androidx.compose.ui.geometry.Size(width, height), androidx.compose.ui.geometry.CornerRadius(width / 3))
+                        androidx.compose.ui.geometry.Size(width, height), androidx.compose.ui.geometry.CornerRadius(radius))
                 }
             }
             Text(listOfNotNull(ranking.average?.let { "Tavo vidurkis ${formatAverage(it)}" }, "aukščiausias ${formatAverage(ranking.averages.maxOrNull())}", "žemiausias ${formatAverage(ranking.averages.minOrNull())}").joinToString(" · "),
@@ -290,7 +288,7 @@ private fun SubjectTestRow(event: UpcomingEvent, subject: String, lessonName: St
     val type = if (split > 0) event.title.take(split) else ""
     val title = (if (type.isNotEmpty()) event.title.drop(split + 2) else event.title).let { if (lessonName != null) it.replace(subject, lessonName, ignoreCase = true) else it }
     val days = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(), event.start)
-    val meta = listOf(when (days) { 0L -> "Šiandien"; 1L -> "Rytoj"; 2L -> "Poryt"; else -> "Po $days d." }) + listOfNotNull(event.time.takeIf { it.isNotBlank() })
+    val meta = listOf(when { days == 0L -> "Šiandien"; days == 1L -> "Rytoj"; days == 2L -> "Poryt"; days == -1L -> "Vakar"; days > 0 -> "Po $days d."; else -> "Prieš ${-days} d." }) + listOfNotNull(event.time.takeIf { it.isNotBlank() })
     Card(onClick = onClick, shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.widthIn(min = 44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -361,7 +359,7 @@ private fun SubjectStat(label: String, value: String, modifier: Modifier) {
     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = modifier) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Text(value, style = MaterialTheme.typography.titleLarge)
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
 }
