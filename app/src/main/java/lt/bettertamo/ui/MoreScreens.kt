@@ -50,7 +50,7 @@ import java.util.Locale
 private val shortDate = DateTimeFormatter.ofPattern("MM.dd")
 
 @Composable
-private fun MenuGroup(title: String?, content: @Composable ColumnScope.() -> Unit) {
+internal fun MenuGroup(title: String?, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (title != null) Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
@@ -60,18 +60,19 @@ private fun MenuGroup(title: String?, content: @Composable ColumnScope.() -> Uni
 }
 
 @Composable
-private fun MenuDivider() {
+internal fun MenuDivider() {
     HorizontalDivider(Modifier.padding(start = 56.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 }
 
 @Composable
-private fun MenuRow(icon: ImageVector, title: String, modifier: Modifier = Modifier, subtitle: String? = null, tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    onClick: (() -> Unit)?, trailing: @Composable () -> Unit = { if (onClick != null) Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }) {
+internal fun MenuRow(icon: ImageVector, title: String, modifier: Modifier = Modifier, subtitle: String? = null, tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
+                     titleColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
+                     onClick: (() -> Unit)?, trailing: @Composable () -> Unit = { if (onClick != null) Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }) {
     val row = @Composable {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Icon(icon, null, tint = tint)
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge, color = if (tint == MaterialTheme.colorScheme.error) tint else MaterialTheme.colorScheme.onSurface)
+                Text(title, style = MaterialTheme.typography.bodyLarge, color = titleColor)
                 if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             trailing()
@@ -140,15 +141,19 @@ fun MoreScreen(back: () -> Unit, open: (String) -> Unit) {
             }
             item {
                 MenuGroup("Nustatymai") {
-                    MenuRow(Icons.Outlined.Tune, "Mano pamokos", Modifier.testTag("open-personalization"), subtitle = "Pamokų pavadinimai ir tavo įvykiai", onClick = { open("personalization") })
+                    MenuRow(Icons.Outlined.Tune, "Mano pamokos", Modifier.testTag("open-personalization"), subtitle = personalizationSummary(state), onClick = { open("personalization") })
                     MenuDivider()
                     NotificationSetting()
+                }
+            }
+            item {
+                MenuGroup("Išvaizda") { ThemeSetting(state?.theme ?: "system", vm::setTheme, Accent.from(accent), vm::setAccent) }
+            }
+            item {
+                MenuGroup("Nustatymų perkėlimas") {
+                    MenuRow(Icons.Outlined.Upload, "Eksportuoti nustatymus", subtitle = "Išsaugoti faile kitam įrenginiui", onClick = { if (state != null) exporting = true }, trailing = {})
                     MenuDivider()
-                    ThemeSetting(state?.theme ?: "system", vm::setTheme, Accent.from(accent), vm::setAccent)
-                    MenuDivider()
-                    MenuRow(Icons.Outlined.Upload, "Eksportuoti nustatymus", subtitle = "Į failą kitam įrenginiui", onClick = { if (state != null) exporting = true })
-                    MenuDivider()
-                    MenuRow(Icons.Outlined.Download, "Importuoti nustatymus", subtitle = "Iš eksportuoto failo", onClick = pickImport)
+                    MenuRow(Icons.Outlined.Download, "Importuoti nustatymus", subtitle = "Iš eksportuoto failo", onClick = pickImport, trailing = {})
                 }
             }
             item {
@@ -163,7 +168,7 @@ fun MoreScreen(back: () -> Unit, open: (String) -> Unit) {
             }
             item {
                 MenuGroup(null) {
-                    MenuRow(Icons.AutoMirrored.Outlined.Logout, "Atsijungti", tint = MaterialTheme.colorScheme.error, onClick = { if (!changingAccount) signOut = true }, trailing = {})
+                    MenuRow(Icons.AutoMirrored.Outlined.Logout, "Atsijungti", tint = MaterialTheme.colorScheme.error, titleColor = MaterialTheme.colorScheme.error, onClick = { if (!changingAccount) signOut = true }, trailing = {})
                 }
             }
         }
@@ -181,32 +186,36 @@ fun MoreScreen(back: () -> Unit, open: (String) -> Unit) {
     }, confirmButton = { TextButton(onClick = { switchAccount = false }) { Text("Uždaryti") } })
     state?.takeIf { exporting }?.let { SettingsExportDialog(it, accent) { exporting = false } }
     importing?.let { SettingsImportDialog(it) { importing = null } }
-    if (signOut) AlertDialog(onDismissRequest = { signOut = false }, title = { Text("Atsijungti?") }, confirmButton = { TextButton(onClick = { signOut = false; vm.signOut() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Atsijungti") } }, dismissButton = { TextButton(onClick = { signOut = false }) { Text("Atšaukti") } })
+    if (signOut) AlertDialog(onDismissRequest = { signOut = false }, title = { Text("Atsijungti?") }, text = { Text("Pamokų pavadinimai, tavo įvykiai ir išvaizda liks šiame įrenginyje.") }, confirmButton = { TextButton(onClick = { signOut = false; vm.signOut() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Atsijungti") } }, dismissButton = { TextButton(onClick = { signOut = false }) { Text("Atšaukti") } })
 }
 
 @Composable
 private fun ThemeSetting(theme: String, setTheme: (String) -> Unit, accent: Accent, setAccent: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Icon(Icons.Outlined.Palette, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Išvaizda", style = MaterialTheme.typography.bodyLarge)
-        }
+    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val options = listOf("system" to "Sistema", "light" to "Šviesi", "dark" to "Tamsi")
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             options.forEachIndexed { index, (value, label) ->
                 SegmentedButton(selected = theme == value, onClick = { setTheme(value) }, shape = SegmentedButtonDefaults.itemShape(index, options.size)) {
                     Text(label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
         }
-        Text("Spalvos · ${accent.label}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-        LazyRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("Spalvos", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).alignByBaseline())
+            Text(accent.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.alignByBaseline())
+        }
+        LazyRow(Modifier.fillMaxWidth().selectableGroup(), contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             items(Accent.entries.filter { it != Accent.SYSTEM || Accent.systemAvailable }) { option ->
                 AccentSwatch(option, option == accent) { setAccent(option.key) }
             }
         }
     }
 }
+
+private fun personalizationSummary(state: PlannerState?): String = listOfNotNull(
+    state?.rules?.size?.takeIf { it > 0 }?.let { countLabel(it, "pavadinimas", "pavadinimai", "pavadinimų") },
+    state?.events?.size?.takeIf { it > 0 }?.let { countLabel(it, "įvykis", "įvykiai", "įvykių") },
+).joinToString(", ").ifEmpty { "Pamokų pavadinimai ir tavo įvykiai" }
 
 @Composable
 private fun AccentSwatch(accent: Accent, selected: Boolean, onClick: () -> Unit) {
@@ -257,8 +266,8 @@ internal fun NotificationSetting() {
     }
     val subtitle = when {
         busy -> "Jungiamasi prie TAMO…"
-        enabled && push -> "Tiesiogiai iš TAMO, kaip oficialioje programėlėje."
-        enabled -> "TAMO tiesioginiai pranešimai nepasiekiami, todėl tikrinama kas 15 minučių."
+        enabled && push -> "Ateina tiesiogiai iš TAMO."
+        enabled -> "TAMO tiesioginiai pranešimai nepasiekiami, tikrinama kas 15 minučių."
         else -> "Nauji pažymiai, pastabos, namų darbai ir pranešimai."
     }
     MenuRow(Icons.Outlined.NotificationsActive, "Pranešimai telefone", subtitle = subtitle,

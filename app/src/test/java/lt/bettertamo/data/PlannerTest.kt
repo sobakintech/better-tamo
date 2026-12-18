@@ -172,4 +172,8 @@ class PlannerTest {
         assertEquals("Užduota 10.19 (pirmadienį)", work.assignedLabel(listOf(entry.copy(subject = "Matematika")), today))
         assertEquals("Užduota 10.19 12:01 (pirmadienį)", work.copy(assignedTime = "12:01").assignedLabel(listOf(entry), today))
     }
+
+    @Test fun `counts use Lithuanian plural forms`() {
+        assertEquals(listOf("1 a", "2 b", "10 c", "11 c", "21 a", "12 c", "22 b"), listOf(1, 2, 10, 11, 21, 12, 22).map { countLabel(it, "a", "b", "c") })
+    }
 }

@@ -227,6 +227,12 @@ fun mondayOf(date: LocalDate): LocalDate = date.with(TemporalAdjusters.previousO
 
 val dayShort = listOf("Pr", "An", "Tr", "Kt", "Pn", "Št", "Sk")
 val dayLong = listOf("Pirmadienis", "Antradienis", "Trečiadienis", "Ketvirtadienis", "Penktadienis", "Šeštadienis", "Sekmadienis")
+fun countLabel(count: Int, one: String, few: String, many: String) = "$count " + when {
+    count % 10 == 1 && count % 100 != 11 -> one
+    count % 10 in 2..9 && count % 100 !in 12..19 -> few
+    else -> many
+}
+
 private val dayAccusative = listOf("pirmadienį", "antradienį", "trečiadienį", "ketvirtadienį", "penktadienį", "šeštadienį", "sekmadienį")
 private val dayGenitive = listOf("pirmadienio", "antradienio", "trečiadienio", "ketvirtadienio", "penktadienio", "šeštadienio", "sekmadienio")
 private val shortDate = DateTimeFormatter.ofPattern("MM.dd")
