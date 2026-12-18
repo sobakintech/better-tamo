@@ -72,7 +72,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     private val stateKey = stringPreferencesKey("personalization")
     val state = store.data.map { prefs ->
         prefs[stateKey]?.let { codec.decodeFromString<PlannerState>(it) } ?: PlannerState(theme = prefs[stringPreferencesKey("appearance")] ?: prefs[stringPreferencesKey("planner")]?.let { runCatching { codec.decodeFromString<PlannerState>(it).theme }.getOrNull() } ?: "system")
-    }.catch { error.value = "Nepavyko įkelti išsaugotų pakeitimų. Pabandykite iš naujo paleisti programėlę." }
+    }.catch { error.value = "Nepavyko įkelti nustatymų. Bandykite dar kartą." }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val ui = application.getSharedPreferences("ui", Context.MODE_PRIVATE)
@@ -111,7 +111,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 withContext(Dispatchers.IO) { vault.save(account) }
                 session.value = account
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { loginError.value = (e as? TamoFailure)?.userMessage ?: "Prisijungti nepavyko. Bandykite dar kartą." }
+            catch (e: Exception) { loginError.value = (e as? TamoFailure)?.userMessage ?: "Nepavyko prisijungti. Bandykite dar kartą." }
             finally { signingIn.value = false }
         }
     }
@@ -190,7 +190,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 clearReads()
                 session.value = null
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { error.value = "Atsijungti nepavyko. Bandykite dar kartą." }
+            catch (_: Exception) { error.value = "Nepavyko atsijungti. Bandykite dar kartą." }
             finally { changingAccount.value = false }
         }
     }
@@ -253,7 +253,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 if ((e as? TamoFailure)?.expired == true) {
                     loginError.value = e.userMessage
                     signOut()
-                } else readErrors.value += key to ((e as? TamoFailure)?.userMessage ?: "Duomenų įkelti nepavyko. Bandykite dar kartą.")
+                } else readErrors.value += key to ((e as? TamoFailure)?.userMessage ?: "Nepavyko įkelti duomenų. Bandykite dar kartą.")
             } finally {
                 if (jobs[key] === kotlinx.coroutines.currentCoroutineContext()[Job]) {
                     loading.value -= key
@@ -335,7 +335,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             try { fileLinks.emit(api.fileUrl(account, file) to file.name) }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error.value = (e as? TamoFailure)?.userMessage ?: "Priedo atidaryti nepavyko." }
+            catch (e: Exception) { error.value = (e as? TamoFailure)?.userMessage ?: "Nepavyko atidaryti priedo. Bandykite dar kartą." }
             finally { openingFile.value = null }
         }
     }
@@ -470,7 +470,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             catch (e: Exception) {
                 messages.value = before
                 message.value = detail
-                error.value = (e as? TamoFailure)?.userMessage ?: "Pakeitimo išsaugoti nepavyko."
+                error.value = (e as? TamoFailure)?.userMessage ?: "Nepavyko išsaugoti pakeitimo. Bandykite dar kartą."
             }
         }
     }
@@ -527,14 +527,14 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             try {
                 val account = studentSession() ?: throw TamoFailure("Prisijunkite iš naujo.")
                 val student = account.roles.find { it.id == account.selectedRole }?.studentId.orEmpty()
-                if (student.isBlank()) throw TamoFailure("Šios paskyros namų darbų TAMO pažymėti negalima.")
+                if (student.isBlank()) throw TamoFailure("Šioje paskyroje namų darbų pažymėti negalima.")
                 api.setHomeworkDone(account, student, work.lessonId, done)
                 markHomework(work.lessonId, done)
                 persist()
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 markHomework(work.lessonId, !done)
-                error.value = (e as? TamoFailure)?.userMessage ?: "Namų darbo pažymėti nepavyko."
+                error.value = (e as? TamoFailure)?.userMessage ?: "Nepavyko išsaugoti pakeitimo. Bandykite dar kartą."
             } finally { savingHomework.value -= work.lessonId }
         }
     }
@@ -556,7 +556,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 }
             }.onFailure {
                 if (it is CancellationException) throw it
-                error.value = "Pakeitimų išsaugoti nepavyko. Bandykite dar kartą."
+                error.value = "Nepavyko išsaugoti pakeitimų. Bandykite dar kartą."
             }
         }
     }
@@ -584,7 +584,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             withContext(Dispatchers.IO) { getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }
             true
         } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { error.value = "Nustatymų eksportuoti nepavyko."; false }
+        catch (_: Exception) { error.value = "Nepavyko eksportuoti nustatymų."; false }
     }
 
     suspend fun readSettings(uri: android.net.Uri): SettingsExport? = try {
@@ -595,7 +595,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         }
     } catch (e: CancellationException) { throw e }
     catch (e: SettingsFormatException) { error.value = e.message; null }
-    catch (_: Exception) { error.value = "Nustatymų failo perskaityti nepavyko."; null }
+    catch (_: Exception) { error.value = "Nepavyko perskaityti nustatymų failo."; null }
 
     fun applySettings(export: SettingsExport, parts: Set<SettingsPart>) {
         update { importSettings(it, export, parts) }
@@ -603,7 +603,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         if (appearance.theme in appThemes) viewModelScope.launch {
             try { store.edit { it[stringPreferencesKey("appearance")] = appearance.theme } }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { error.value = "Išvaizdos išsaugoti nepavyko. Bandykite dar kartą." }
+            catch (_: Exception) { error.value = "Nepavyko išsaugoti nustatymų. Bandykite dar kartą." }
         }
         appearance.accent?.let(::setAccent)
     }
@@ -616,7 +616,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             try { store.edit { it[stringPreferencesKey("appearance")] = theme } }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { error.value = "Išvaizdos išsaugoti nepavyko. Bandykite dar kartą." }
+            catch (_: Exception) { error.value = "Nepavyko išsaugoti nustatymų. Bandykite dar kartą." }
         }
     }
 }

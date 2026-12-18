@@ -50,7 +50,7 @@ object TamoPush {
             val messaging = FirebaseMessaging.getInstance()
             messaging.isAutoInitEnabled = true
             FirebaseInstallations.getInstance().id.await() to messaging.token.await()
-        } ?: throw TamoFailure("Nepavyko gauti Firebase prieigos rakto.")
+        } ?: throw TamoFailure("Nepavyko įjungti pranešimų.")
         val current = prefs.getString("token", null) == token && prefs.getString("installation", null) == installation && prefs.getString("scope", null) == session.scope
         if (!force && current && System.currentTimeMillis() - prefs.getLong("registered", 0) < DAY) return
         TamoApi().registerDevice(session, installation, token)

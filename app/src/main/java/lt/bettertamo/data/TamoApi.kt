@@ -19,26 +19,34 @@ import javax.net.ssl.HttpsURLConnection
 
 class TamoFailure(val userMessage: String, val expired: Boolean = false) : Exception(userMessage)
 
+private const val UNREACHABLE_ERROR = "Nepavyko pasiekti TAMO. Bandykite dar kartą."
+private const val LOAD_ERROR = "Nepavyko įkelti duomenų. Bandykite dar kartą."
+private const val SAVE_ERROR = "Nepavyko išsaugoti pakeitimo. Bandykite dar kartą."
+
 internal fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
 internal fun JsonObject.obj(key: String) = this[key] as? JsonObject ?: JsonObject(emptyMap())
 internal fun JsonObject.list(key: String): List<JsonObject> = (this[key] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
 internal fun JsonObject.requiredList(key: String): List<JsonObject> {
-    val list = this[key] as? JsonArray ?: throw TamoFailure("TAMO grąžino neatpažintus duomenis. Bandykite atnaujinti.")
-    if (list.any { it !is JsonObject }) throw TamoFailure("TAMO grąžino neatpažintus duomenis.")
+    val list = this[key] as? JsonArray ?: throw TamoFailure(LOAD_ERROR)
+    if (list.any { it !is JsonObject }) throw TamoFailure(LOAD_ERROR)
     return list.map { it.jsonObject }
 }
 internal fun validHeader(value: String) = value.isNotBlank() && value.none { it.code < 32 || it.code == 127 }
 
-internal fun checkEnvelope(payload: JsonObject, legacy: Boolean): JsonObject {
+internal fun checkEnvelope(payload: JsonObject, legacy: Boolean, login: Boolean = false): JsonObject {
     if (legacy) {
         if (payload.string("ErrorMessage") == "User is not authenticated.") throw TamoFailure("Prisijunkite iš naujo.", true)
         if (payload.string("Status") != "1" || payload.string("ErrorCode") != "0") {
-            throw TamoFailure(if (payload.string("ErrorCode") == "-13") "TAMO šiems duomenims reikalauja prenumeratos." else "TAMO nepriėmė užklausos. Patikrinkite prisijungimo duomenis ir bandykite dar kartą.")
+            throw TamoFailure(when {
+                payload.string("ErrorCode") == "-13" -> "Šiems duomenims reikalinga TAMO prenumerata."
+                login -> "Neteisingas naudotojo vardas arba slaptažodis."
+                else -> LOAD_ERROR
+            })
         }
     } else if (payload.string("message") == "User is not authenticated.") {
         throw TamoFailure("Prisijunkite iš naujo.", true)
     } else if (payload["isSuccess"] != JsonPrimitive(true)) {
-        throw TamoFailure("TAMO nepavyko pateikti duomenų. Bandykite dar kartą.")
+        throw TamoFailure(LOAD_ERROR)
     }
     return payload
 }
@@ -46,7 +54,7 @@ internal fun checkEnvelope(payload: JsonObject, legacy: Boolean): JsonObject {
 class TamoApi {
     val mapper = TamoMapper { text -> if ('<' in text || '&' in text) Html.fromHtml(text, Html.FROM_HTML_MODE_LEGACY).toString().trim() else text.trim() }
 
-    private suspend fun request(path: String, session: SchoolSession? = null, query: Map<String, String> = emptyMap(), body: JsonObject? = null, legacy: Boolean = false, form: Map<String, String>? = null, envelope: Boolean = true, method: String? = null, ignoreBody: Boolean = false): JsonObject = withContext(Dispatchers.IO) {
+    private suspend fun request(path: String, session: SchoolSession? = null, query: Map<String, String> = emptyMap(), body: JsonObject? = null, legacy: Boolean = false, form: Map<String, String>? = null, envelope: Boolean = true, method: String? = null, ignoreBody: Boolean = false, login: Boolean = false): JsonObject = withContext(Dispatchers.IO) {
         val base = if (legacy) "https://dienynas.tamo.lt/MobileServiceV3/" else "https://api.tamo.lt/"
         val parameters = if (legacy && session != null) query + ("authToken" to session.token) else query
         val suffix = parameters.entries.joinToString("&") { "${URLEncoder.encode(it.key, "UTF-8")}=${URLEncoder.encode(it.value, "UTF-8")}" }
@@ -77,7 +85,7 @@ class TamoApi {
             }
             val code = connection.responseCode
             if (code == 401) throw TamoFailure("Prisijunkite iš naujo.", true)
-            if (code !in 200..299) throw TamoFailure(if (code == 403) "TAMO nesuteikė prieigos prie šių duomenų." else "Nepavyko susisiekti su TAMO (HTTP $code). Bandykite dar kartą.")
+            if (code !in 200..299) throw TamoFailure(if (code == 403) "Neturite prieigos prie šių duomenų." else UNREACHABLE_ERROR)
             if (ignoreBody) return@withContext JsonObject(emptyMap())
             val raw = connection.inputStream.use { input ->
                 val output = java.io.ByteArrayOutputStream()
@@ -86,18 +94,18 @@ class TamoApi {
                     ensureActive()
                     val count = input.read(buffer)
                     if (count < 0) break
-                    if (output.size() + count > 4 * 1024 * 1024) throw TamoFailure("TAMO atsakymas per didelis. Pasirinkite trumpesnį laikotarpį.")
+                    if (output.size() + count > 4 * 1024 * 1024) throw TamoFailure(LOAD_ERROR)
                     output.write(buffer, 0, count)
                 }
                 output.toByteArray()
             }
             val textBody = raw.toString(Charsets.UTF_8)
             if (!envelope && textBody.isBlank()) return@withContext JsonObject(emptyMap())
-            val payload = Json.parseToJsonElement(textBody) as? JsonObject ?: throw TamoFailure("TAMO grąžino neatpažintą atsakymą.")
-            if (envelope) checkEnvelope(payload, legacy) else payload
+            val payload = Json.parseToJsonElement(textBody) as? JsonObject ?: throw TamoFailure(LOAD_ERROR)
+            if (envelope) checkEnvelope(payload, legacy, login) else payload
         } catch (e: CancellationException) { throw e }
         catch (e: TamoFailure) { throw e }
-        catch (e: Exception) { throw TamoFailure("Nepavyko įkelti TAMO duomenų. Patikrinkite interneto ryšį ir bandykite dar kartą.") }
+        catch (e: Exception) { throw TamoFailure(UNREACHABLE_ERROR) }
         finally { connection.disconnect() }
     }
 
@@ -106,9 +114,9 @@ class TamoApi {
             put("username", username); put("password", password)
             put("dateTime", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")))
             put("typePhoneSystem", "Android"); put("guid", "1166cfd3-1be5-4dca-aa64-5aff7bbb8acc")
-        }, legacy = true).obj("Result")
+        }, legacy = true, login = true).obj("Result")
         if (result["userRoleIsAllowed"] != JsonPrimitive(true) || !validHeader(result.string("authToken")) || result.string("personId").isBlank()) {
-            throw TamoFailure("Šiai paskyrai TAMO nesuteikė prieigos.")
+            throw TamoFailure("Nepavyko prisijungti prie šios paskyros.")
         }
         return SchoolSession(result.string("authToken"), result.string("personId"), "${result.string("firstName")} ${result.string("lastName")}".trim(), result.string("role").toIntOrNull() ?: 0)
     }
@@ -118,7 +126,7 @@ class TamoApi {
         val result = request("core/app/roles", session)
         val roles = result.requiredList("roles").map {
             val id = it.string("id")
-            if (!validHeader(id)) throw TamoFailure("TAMO grąžino netinkamą paskyros vaidmenį.")
+            if (!validHeader(id)) throw TamoFailure(LOAD_ERROR)
             SchoolRole(id, it.string("title"), it.string("subtitle"), it.string("studentId").ifBlank { it.string("childStudentId") }.takeIf { value -> value != "0" }.orEmpty())
         }
         if (roles.isEmpty()) throw TamoFailure("Ši paskyra neturi prieinamų mokyklos duomenų.")
@@ -148,7 +156,7 @@ class TamoApi {
     suspend fun fileUrl(session: SchoolSession, file: SchoolFile): String {
         val url = if (file.legacy) request("GetFileUrl", session, mapOf("fileId" to file.sid), legacy = true).obj("Result").let { it.string("url").ifBlank { it.string("Url") } }
             else request("files/filedownloadurl", session, form = mapOf("fileSid" to file.sid)).string("url")
-        return url.takeIf { runCatching { URI(it).scheme == "https" }.getOrDefault(false) } ?: throw TamoFailure("TAMO negrąžino priedo nuorodos.")
+        return url.takeIf { runCatching { URI(it).scheme == "https" }.getOrDefault(false) } ?: throw TamoFailure("Nepavyko atidaryti priedo. Bandykite dar kartą.")
     }
     suspend fun periods(session: SchoolSession): List<SchoolPeriod> {
         val result = request("GetWindowFilters", session, mapOf("windowName" to "periods", "userType" to session.legacyRole.toString()), legacy = true).obj("Result")
@@ -207,7 +215,7 @@ class TamoApi {
     private suspend fun messagingAction(path: String, session: SchoolSession, sids: List<String>) {
         val sid = sids.singleOrNull()?.let(::JsonPrimitive) ?: JsonArray(sids.map(::JsonPrimitive))
         val result = request(path, session, body = buildJsonObject { put("sid", sid) }, envelope = false)
-        if (result["isSuccess"] == JsonPrimitive(false)) throw TamoFailure("TAMO pakeitimo neišsaugojo. Bandykite dar kartą.")
+        if (result["isSuccess"] == JsonPrimitive(false)) throw TamoFailure(SAVE_ERROR)
     }
     suspend fun registerDevice(session: SchoolSession, installationId: String, token: String) {
         request("core/app/devices/installation", session, body = buildJsonObject {
@@ -321,11 +329,11 @@ class TamoMapper(private val text: (String) -> String = { it }) {
     }
 
     fun week(payload: JsonObject, origins: List<Lesson>): List<Lesson> = payload.requiredList("days").flatMap { day ->
-        val dayDate = date(day.string("date")) ?: throw TamoFailure("Neatpažinta tvarkaraščio data.")
+        val dayDate = date(day.string("date")) ?: throw TamoFailure(LOAD_ERROR)
         day.requiredList("events").filter { it.string("displayType") != "allday" }.map { event ->
             val sid = event.string("sid")
             val id = event.string("id").takeIf { it.isNotBlank() && it != "0" } ?: sid
-            if (id.isBlank()) throw TamoFailure("TAMO negrąžino pamokos identifikatoriaus.")
+            if (id.isBlank()) throw TamoFailure(LOAD_ERROR)
             val origin = origins.singleOrNull { it.id == id }
             val from = instant(event.string("timeFromUtc"))
             val to = instant(event.string("timeToUtc"))
@@ -376,10 +384,10 @@ class TamoMapper(private val text: (String) -> String = { it }) {
         }.distinctBy { it.sid }
         val body = text(item.string("homeWork")).takeUnless(::isPlaceholderHomework).orEmpty()
         if (body.isBlank() && files.isEmpty()) return@mapNotNull null
-        val due = date(item.string("deadline")) ?: throw TamoFailure("Neatpažinta namų darbo data.")
+        val due = date(item.string("deadline")) ?: throw TamoFailure(LOAD_ERROR)
         val assigned = date(item.string("date"))
         val id = item.string("lessonId")
-        if (id.isBlank() || id == "0") throw TamoFailure("TAMO negrąžino namų darbo identifikatoriaus.")
+        if (id.isBlank() || id == "0") throw TamoFailure(LOAD_ERROR)
         Homework("$id:$due", id, due.dayOfWeek.value, body, assigned?.dayOfWeek?.value ?: 1, due, assigned, text(item.string("thingName")), item.string("completionDate").isNotBlank(), files, clock(item.string("date")))
     }.distinctBy { it.id }
 

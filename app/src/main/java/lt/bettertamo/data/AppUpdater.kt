@@ -79,7 +79,7 @@ object AppUpdater {
                     AppUpdate.Available(release)
                 } else AppUpdate.Latest
             } catch (e: CancellationException) { state.value = previous; throw e }
-            catch (_: Exception) { if (manual) AppUpdate.Failed("Nepavyko patikrinti atnaujinimų. Patikrinkite interneto ryšį.", null) else previous }
+            catch (_: Exception) { if (manual) AppUpdate.Failed("Nepavyko patikrinti atnaujinimų. Bandykite dar kartą.", null) else previous }
         }
     }
 

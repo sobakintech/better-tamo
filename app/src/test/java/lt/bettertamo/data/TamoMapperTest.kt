@@ -26,6 +26,10 @@ class TamoMapperTest {
         checkEnvelope(json("{\"Status\":1,\"ErrorCode\":0}"), true)
         val expired = assertThrows(TamoFailure::class.java) { checkEnvelope(json("{\"ErrorMessage\":\"User is not authenticated.\"}"), true) }
         assertTrue(expired.expired)
+        val loginError = assertThrows(TamoFailure::class.java) { checkEnvelope(json("{\"Status\":0,\"ErrorCode\":1}"), true, login = true) }
+        val genericLegacy = assertThrows(TamoFailure::class.java) { checkEnvelope(json("{\"Status\":0,\"ErrorCode\":1}"), true) }
+        assertNotEquals(loginError.userMessage, genericLegacy.userMessage)
+        assertFalse("prisijungimo" in genericLegacy.userMessage.lowercase())
     }
 
     @Test fun malformedCollectionIsNotAnEmptySchoolDay() {

@@ -183,7 +183,7 @@ fun TamoWebContent(holder: WebHolder, target: String, modifier: Modifier = Modif
             Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
                 Icon(Icons.Outlined.CloudOff, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
                 Text("Nepavyko įkelti", style = MaterialTheme.typography.titleLarge)
-                Text("Patikrinkite interneto ryšį ir bandykite dar kartą.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Nepavyko pasiekti TAMO. Bandykite dar kartą.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 Button(onClick = { reloadWeb(holder) }) {
                     Icon(Icons.Outlined.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Bandyti dar kartą")
                 }
