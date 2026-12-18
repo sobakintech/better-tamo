@@ -146,6 +146,25 @@ class PlannerInteractionTest {
         compose.runOnIdle { assertEquals("Chemija", saved?.name); assertEquals("teacher", saved?.teacherId) }
     }
 
+    @Test fun teacherWithAnotherNameCannotBePickedTwice() {
+        val lessons = listOf(Lesson("a", "science", "Gamtos mokslai", "first", "Pirma Mokytoja", 1, 2, ""), Lesson("b", "science", "Gamtos mokslai", "second", "Antra Mokytoja", 3, 4, ""))
+        val taken = LessonRule("rule", "science", "Biologija", MatchMode.TEACHER, teacherId = "first")
+        var saved: LessonRule? = null
+        compose.setContent {
+            BetterTamoTheme {
+                CompositionLocalProvider(LocalSchoolData provides SchoolData(lessons = lessons)) {
+                    RuleEditor("science", null, null, listOf(taken), {}, { saved = it }, {})
+                }
+            }
+        }
+        compose.onNodeWithText("Pirma Mokytoja").assertIsNotEnabled()
+        compose.onNodeWithText("Jau pervadinta: Biologija").assertExists()
+        compose.onNodeWithText("Antra Mokytoja").assertIsSelected()
+        compose.onNode(hasText("Naujas pavadinimas") and hasSetTextAction()).performTextInput("Fizika")
+        compose.onNodeWithText("Išsaugoti").performClick()
+        compose.runOnIdle { assertEquals("second", saved?.teacherId) }
+    }
+
     @Test fun unknownTeacherCannotSaveTeacherRule() {
         val lesson = Lesson("lesson", "science", "Gamtos mokslai", "", "", 1, 2, "")
         compose.setContent {

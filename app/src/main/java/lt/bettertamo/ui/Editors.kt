@@ -1,12 +1,16 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 
 package lt.bettertamo.ui
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -19,7 +23,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -31,86 +38,92 @@ import java.util.UUID
 @Composable
 fun RuleEditor(subjectId: String, existing: LessonRule?, seedLesson: Lesson?, rules: List<LessonRule>, onDismiss: () -> Unit, onSave: (LessonRule) -> Unit, onDelete: (String) -> Unit, savedSources: List<RuleSource> = emptyList()) {
     val source = LocalSchoolData.current.lessons + savedSources.map { it.lesson() }
-    val lessons = remember(subjectId, source) { source.filter { it.subjectId == subjectId && it.canRename }.distinctBy { it.slotKey to it.teacherId } }
+    val lessons = remember(subjectId, source) {
+        source.filter { it.subjectId == subjectId && it.canRename }.distinctBy { it.slotKey to it.teacherId }.sortedWith(compareBy({ it.weekday }, { it.slot }))
+    }
+    val teachers = lessons.filter { it.teacherId.isNotBlank() }.distinctBy { it.teacherId }
+    val others = rules.filter { it.id != existing?.id && it.subjectId == subjectId }
+    fun teacherTaken(id: String) = others.firstOrNull { it.mode == MatchMode.TEACHER && it.teacherId == id }?.name
+    fun slotTaken(key: String) = others.firstOrNull { it.mode == MatchMode.SLOTS && key in it.slots }?.name
+    val freeTeacher = remember { (listOfNotNull(seedLesson) + teachers).map { it.teacherId }.firstOrNull { it.isNotBlank() && teacherTaken(it) == null } }
     var name by rememberSaveable { mutableStateOf(existing?.name ?: "") }
-    var modeName by rememberSaveable { mutableStateOf((existing?.mode ?: MatchMode.SLOTS).name) }
-    var slots by rememberSaveable { mutableStateOf(existing?.slots?.toList() ?: listOfNotNull(seedLesson?.slotKey)) }
-    var teacher by rememberSaveable { mutableStateOf(existing?.teacherId?.ifBlank { null } ?: seedLesson?.teacherId ?: lessons.firstOrNull { it.teacherId.isNotBlank() }?.teacherId.orEmpty()) }
+    var modeName by rememberSaveable { mutableStateOf((existing?.mode ?: if (freeTeacher != null) MatchMode.TEACHER else MatchMode.SLOTS).name) }
+    var slots by rememberSaveable { mutableStateOf(existing?.slots?.toList() ?: listOfNotNull(seedLesson?.slotKey?.takeIf { slotTaken(it) == null })) }
+    var teacher by rememberSaveable { mutableStateOf(existing?.teacherId?.ifBlank { null } ?: freeTeacher.orEmpty()) }
     val id = rememberSaveable { existing?.id ?: UUID.randomUUID().toString() }
     val mode = MatchMode.valueOf(modeName)
     val rule = LessonRule(id, subjectId, name.trim(), mode, slots.toSet(), teacher)
     val matches = lessons.filter { rule.matches(it) }
-    val conflict = ruleConflict(rule, rules)
     var confirmDelete by remember { mutableStateOf(false) }
 
-    EditorFrame(if (existing == null) "Pervadinti pamokas" else "Keisti pavadinimą", onDismiss,
-        saveEnabled = validRule(rule) && (matches.isNotEmpty() || existing != null) && !conflict,
+    EditorFrame(if (existing == null) "Pervadinti pamokas" else "Keisti pavadinimą", lessons.firstOrNull()?.subject, onDismiss,
+        saveEnabled = validRule(rule) && (matches.isNotEmpty() || existing != null) && !ruleConflict(rule, rules),
         onSave = { onSave(rule) },
+        onDelete = if (existing != null) ({ confirmDelete = true }) else null,
     ) {
-        Text(lessons.firstOrNull()?.subject ?: existing?.name.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(value = name, onValueChange = { if (it.length <= 60) name = it }, label = { Text("Naujas pavadinimas") }, placeholder = { Text("Pvz., Biologija") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Text("Kurias pamokas pervadinti?", style = MaterialTheme.typography.titleMedium)
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            listOf(MatchMode.SLOTS to "Pagal savaitę", MatchMode.TEACHER to "Pagal mokytoją").forEachIndexed { index, (value, label) ->
-                SegmentedButton(selected = mode == value, onClick = { modeName = value.name }, shape = SegmentedButtonDefaults.itemShape(index, 2)) {
-                    Text(label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                }
-            }
-        }
-        if (mode == MatchMode.SLOTS) {
-            Text("Pasirink pamokų laikus. Pavadinimas bus taikomas kas savaitę.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            lessons.filter { it.slot in 1..30 }.distinctBy { it.slotKey }.groupBy { it.weekday }.toSortedMap().forEach { (day, dayLessons) ->
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(dayLong[day - 1], style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        dayLessons.forEach { lesson ->
-                            FilterChip(
-                                selected = lesson.slotKey in slots,
-                                onClick = { slots = if (lesson.slotKey in slots) slots - lesson.slotKey else slots + lesson.slotKey },
-                                label = { Text("${lesson.slot} pamoka · ${lesson.start}") },
-                                leadingIcon = if (lesson.slotKey in slots) ({ Icon(Icons.Outlined.Check, null, Modifier.size(16.dp)) }) else null,
-                                modifier = Modifier.semantics { contentDescription = "${dayLong[day - 1]}, ${lesson.slot} pamoka, ${lesson.start}" },
-                            )
-                        }
+        EditorField(name, { if (it.length <= 60) name = it }, "Naujas pavadinimas", "Pvz., Biologija", supporting = "Matysis tvarkaraštyje, namų darbuose ir pažymiuose.")
+        MenuGroup("Kurias pamokas pervadinti?") {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)) {
+                listOf(MatchMode.TEACHER to "Pagal mokytoją", MatchMode.SLOTS to "Pagal laiką").forEachIndexed { index, (value, label) ->
+                    SegmentedButton(selected = mode == value, onClick = { modeName = value.name }, shape = SegmentedButtonDefaults.itemShape(index, 2)) {
+                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
-        } else {
-            Text("Visos šio dalyko pamokos su pasirinktu mokytoju.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val teachers = lessons.filter { it.teacherId.isNotBlank() }.distinctBy { it.teacherId }
-            if (teachers.isEmpty()) Text("Šio dalyko mokytojų duomenų nerasta.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            teachers.forEach { lesson ->
-                Surface(onClick = { teacher = lesson.teacherId }, shape = RoundedCornerShape(16.dp), color = if (teacher == lesson.teacherId) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        RadioButton(selected = teacher == lesson.teacherId, onClick = null)
-                        Column {
-                            Text(lesson.teacher, style = MaterialTheme.typography.titleMedium)
-                            Text(lessons.filter { it.teacherId == lesson.teacherId }.joinToString(" · ") { "${dayShort[it.weekday - 1]} ${it.slot}" }, style = MaterialTheme.typography.bodyMedium)
+            if (mode == MatchMode.TEACHER) {
+                if (teachers.isEmpty()) EditorHint("Šio dalyko mokytojų duomenų nerasta.")
+                Column(Modifier.selectableGroup()) {
+                    teachers.forEach { lesson ->
+                        val taken = teacherTaken(lesson.teacherId)
+                        val selected = teacher == lesson.teacherId
+                        OptionRow(lesson.teacher, slotSummary(lessons.filter { it.teacherId == lesson.teacherId && it.slot > 0 }.map { it.slotKey }.distinct()), taken,
+                            Modifier.selectable(selected, enabled = taken == null, role = Role.RadioButton) { teacher = lesson.teacherId }) {
+                            RadioButton(selected, null, enabled = taken == null)
                         }
                     }
                 }
+                if (matches.any { lesson -> slotTaken(lesson.slotKey) != null }) EditorHint("Pagal laiką pervadintos pamokos išlaikys savo pavadinimą.")
+            } else {
+                val keys = (lessons.filter { it.slot in 1..30 }.map { it.slotKey } + existing?.slots.orEmpty()).distinct()
+                    .sortedWith(compareBy({ it.substringBefore(':').toInt() }, { it.substringAfter(':').toInt() }))
+                if (keys.isEmpty()) EditorHint("Šio dalyko pamokų laikų nerasta.")
+                keys.forEach { key ->
+                    val lesson = lessons.firstOrNull { it.slotKey == key }
+                    val taken = slotTaken(key)
+                    val selected = key in slots
+                    OptionRow("${dayLong[key.substringBefore(':').toInt() - 1]}, ${key.substringAfter(':')} pamoka", listOfNotNull(lesson?.start, lesson?.teacher).filter { it.isNotBlank() }.joinToString(" · "), taken,
+                        Modifier.toggleable(selected, enabled = taken == null, role = Role.Checkbox) { slots = if (it) slots + key else slots - key }) {
+                        Checkbox(selected, null, enabled = taken == null)
+                    }
+                }
             }
-        }
-        if (conflict) {
-            Text("Šioms pamokoms jau yra tokio tipo taisyklė. Redaguok esamą taisyklę arba pasirink kitas pamokas.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-        }
-        Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(16.dp)) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("PERŽIŪRA", style = MaterialTheme.typography.labelMedium)
-                Text(name.ifBlank { "Naujas pavadinimas" }, style = MaterialTheme.typography.titleLarge)
-                Text("Pasirinkta pamokų per savaitę: ${matches.size}", style = MaterialTheme.typography.bodyMedium)
-                Text("Taikoma tvarkaraštyje ir susietuose namų darbuose.", style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-        if (mode == MatchMode.TEACHER && matches.any { lesson -> rules.any { it.id != rule.id && it.mode == MatchMode.SLOTS && it.matches(lesson) } }) {
-            Text("Atskirai pervadinti savaitės laikai turi pirmenybę prieš mokytojo taisyklę.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (existing != null) TextButton(onClick = { confirmDelete = true }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-            Icon(Icons.Outlined.DeleteOutline, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Pašalinti taisyklę")
         }
     }
-    if (confirmDelete) DeleteDialog("Pašalinti taisyklę?", "Pamokoms vėl bus taikomas originalus pavadinimas arba kita tinkanti taisyklė.", { confirmDelete = false }) { existing?.let { onDelete(it.id) } }
+    if (confirmDelete) DeleteDialog("Pašalinti pavadinimą?", "Pamokos vėl bus rodomos originaliu pavadinimu.", { confirmDelete = false }) { existing?.let { onDelete(it.id) } }
 }
+
+@Composable
+private fun OptionRow(title: String, subtitle: String, taken: String?, modifier: Modifier, control: @Composable () -> Unit) {
+    Row(modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { control() }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = if (taken == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+            if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (taken != null) Text("Jau pervadinta: $taken", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable
+private fun EditorHint(text: String, color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant) =
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = color, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+
+@Composable
+private fun EditorField(value: String, onChange: (String) -> Unit, label: String, placeholder: String? = null, supporting: String? = null, minLines: Int = 1) =
+    OutlinedTextField(value, onChange, label = { Text(label) }, placeholder = placeholder?.let { { Text(it) } }, supportingText = supporting?.let { { Text(it) } },
+        singleLine = minLines == 1, minLines = minLines, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth(),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest, unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant))
 
 @Composable
 fun EventEditor(existing: CustomEvent?, defaultDay: Int, onDismiss: () -> Unit, onSave: (CustomEvent) -> Unit, onDelete: (String) -> Unit, defaultStart: String = "15:10", defaultEnd: String = "15:55", defaultSlot: Int = 0) {
@@ -126,37 +139,34 @@ fun EventEditor(existing: CustomEvent?, defaultDay: Int, onDismiss: () -> Unit, 
     var confirmDelete by remember { mutableStateOf(false) }
     val event = CustomEvent(id, title.trim(), days.toSet(), start, end, existing?.room.orEmpty(), note.trim(), slot, onHolidays)
 
-    EditorFrame(when { existing != null -> "Redaguoti įvykį"; slot > 0 -> "Nauja pamoka"; else -> "Naujas įvykis" }, onDismiss, validEvent(event), { onSave(event) }) {
-        Text(if (slot > 0) "$slot pamoka. Pridėk pamoką, kurios nėra TAMO tvarkaraštyje." else "Pridėk tai, ko trūksta tavo savaitėje.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(value = title, onValueChange = { if (it.length <= 80) title = it }, label = { Text("Pavadinimas") }, placeholder = { Text(if (slot > 0) "Pvz., Biologijos modulis" else "Pvz., Klasės valandėlė") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Text("Kartoti kas savaitę", style = MaterialTheme.typography.titleMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            dayShort.forEachIndexed { index, label ->
-                FilterChip(selected = index + 1 in days, onClick = { days = if (index + 1 in days) days - (index + 1) else days + (index + 1) }, label = { Text(label) }, modifier = Modifier.widthIn(min = 48.dp).semantics { contentDescription = dayLong[index] })
+    EditorFrame(when { existing != null -> "Redaguoti įvykį"; slot > 0 -> "Nauja pamoka"; else -> "Naujas įvykis" },
+        if (slot > 0) "$slot pamoka · kartojasi kas savaitę" else "Kartojasi kas savaitę", onDismiss, validEvent(event), { onSave(event) },
+        onDelete = if (existing != null) ({ confirmDelete = true }) else null,
+    ) {
+        EditorField(title, { if (it.length <= 80) title = it }, "Pavadinimas", if (slot > 0) "Pvz., Biologijos modulis" else "Pvz., Klasės valandėlė")
+        MenuGroup("Savaitės dienos") {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                dayShort.forEachIndexed { index, label -> DayToggle(label, dayLong[index], index + 1 in days, Modifier.weight(1f)) { days = if (it) days + (index + 1) else days - (index + 1) } }
             }
+            if (days.isEmpty()) EditorHint("Pasirink bent vieną dieną.", MaterialTheme.colorScheme.error)
         }
-        if (days.isEmpty()) Text("Pasirink bent vieną savaitės dieną.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TimeField("Pradžia", start, Modifier.weight(1f)) { pickTime = "start" }
-            TimeField("Pabaiga", end, Modifier.weight(1f)) { pickTime = "end" }
-        }
-        if (end <= start) Text("Pabaiga turi būti vėliau už pradžią.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-        OutlinedTextField(value = note, onValueChange = { if (it.length <= 1000) note = it }, label = { Text("Pastaba (nebūtina)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(onHolidays, role = Role.Switch) { onHolidays = it }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("Rodyti per atostogas", style = MaterialTheme.typography.titleMedium)
-                Text("Ir per valstybines šventes, kai pamokų nėra.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        MenuGroup("Laikas") {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+                TimeField("Pradžia", start, Modifier.weight(1f)) { pickTime = "start" }
+                VerticalDivider(Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                TimeField("Pabaiga", end, Modifier.weight(1f)) { pickTime = "end" }
             }
-            Switch(checked = onHolidays, onCheckedChange = null)
+            if (end <= start) EditorHint("Pabaiga turi būti vėliau už pradžią.", MaterialTheme.colorScheme.error)
         }
-        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
-            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(Icons.Outlined.Repeat, null)
-                Text(if (onHolidays) "Įvykis bus rodomas tvarkaraštyje kiekvieną pasirinktą savaitės dieną." else "Įvykis bus rodomas tvarkaraštyje kiekvieną pasirinktą savaitės dieną, išskyrus atostogas ir šventes.", style = MaterialTheme.typography.bodyMedium)
+        EditorField(note, { if (it.length <= 1000) note = it }, "Pastaba (nebūtina)", minLines = 2)
+        MenuGroup(null) {
+            Row(Modifier.fillMaxWidth().toggleable(onHolidays, role = Role.Switch) { onHolidays = it }.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Rodyti per atostogas", style = MaterialTheme.typography.bodyLarge)
+                    Text("Ir per valstybines šventes, kai pamokų nėra", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = onHolidays, onCheckedChange = null)
             }
-        }
-        if (existing != null) TextButton(onClick = { confirmDelete = true }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-            Icon(Icons.Outlined.DeleteOutline, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Pašalinti įvykį")
         }
     }
     pickTime?.let { which ->
@@ -166,7 +176,7 @@ fun EventEditor(existing: CustomEvent?, defaultDay: Int, onDismiss: () -> Unit, 
             text = { TimeInput(state = time) },
             confirmButton = { TextButton(onClick = {
                 val value = "%02d:%02d".format(time.hour, time.minute)
-                if (which == "start") start = value else end = value
+                if (which == "start") { end = shiftEnd(start, end, value); start = value } else end = value
                 pickTime = null
             }) { Text("Pasirinkti") } },
             dismissButton = { TextButton(onClick = { pickTime = null }) { Text("Atšaukti") } },
@@ -176,41 +186,59 @@ fun EventEditor(existing: CustomEvent?, defaultDay: Int, onDismiss: () -> Unit, 
 }
 
 @Composable
-private fun TimeField(label: String, value: String, modifier: Modifier, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline), modifier = modifier.semantics { contentDescription = "$label, $value" }) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.headlineMedium)
+private fun DayToggle(label: String, name: String, selected: Boolean, modifier: Modifier, onChange: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(modifier.height(56.dp).toggleable(selected, interactionSource = null, indication = null, role = Role.Checkbox, onValueChange = onChange).semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
+        Surface(shape = CircleShape, color = if (selected) colors.primary else colors.surfaceContainerHigh, contentColor = if (selected) colors.onPrimary else colors.onSurfaceVariant, modifier = Modifier.size(40.dp)) {
+            Box(contentAlignment = Alignment.Center) { Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false) }
         }
     }
 }
 
 @Composable
-private fun EditorFrame(title: String, onDismiss: () -> Unit, saveEnabled: Boolean, onSave: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun TimeField(label: String, value: String, modifier: Modifier, onClick: () -> Unit) {
+    Column(modifier.clickable(role = Role.Button, onClick = onClick).semantics(mergeDescendants = true) {}.padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+@Composable
+private fun EditorFrame(title: String, subtitle: String?, onDismiss: () -> Unit, saveEnabled: Boolean, onSave: () -> Unit, onDelete: (() -> Unit)?, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
+        val lightHeader = MaterialTheme.colorScheme.primaryContainer.luminance() > 0.5f
         val lightBars = MaterialTheme.colorScheme.surface.luminance() > 0.5f
         SideEffect {
             (view.parent as? DialogWindowProvider)?.window?.let { window ->
                 WindowCompat.getInsetsController(window, view).apply {
-                    isAppearanceLightStatusBars = lightBars
+                    isAppearanceLightStatusBars = lightHeader
                     isAppearanceLightNavigationBars = lightBars
                 }
             }
         }
         Scaffold(
             modifier = Modifier.fillMaxSize().imePadding(),
-            topBar = { TopAppBar(title = { Text(title, style = MaterialTheme.typography.titleLarge) }, navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Atšaukti") } }) },
-            bottomBar = {
-                Surface(shadowElevation = 2.dp) {
-                    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
-                        Button(onClick = onSave, enabled = saveEnabled, modifier = Modifier.widthIn(max = 672.dp).fillMaxWidth().heightIn(min = 52.dp)) { Text("Išsaugoti") }
+            topBar = {
+                Surface(color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
+                    Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 64.dp).padding(start = 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Atšaukti") }
+                        Column(Modifier.weight(1f)) {
+                            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+                            if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (onDelete != null) IconButton(onClick = onDelete) { Icon(Icons.Outlined.DeleteOutline, "Pašalinti") }
                     }
+                }
+            },
+            bottomBar = {
+                Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+                    Button(onClick = onSave, enabled = saveEnabled, modifier = Modifier.widthIn(max = 688.dp).fillMaxWidth().heightIn(min = 52.dp)) { Text("Išsaugoti") }
                 }
             },
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-                Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
+                Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp), content = content)
             }
         }
     }

@@ -173,7 +173,21 @@ class PlannerTest {
         assertEquals("Užduota 10.19 12:01 (pirmadienį)", work.copy(assignedTime = "12:01").assignedLabel(listOf(entry), today))
     }
 
+    @Test fun `weekday and slot summaries are ordered and compact`() {
+        assertEquals("Pirmadienis", weekdaySummary(setOf(1)))
+        assertEquals("Pr, Pn", weekdaySummary(linkedSetOf(5, 1)))
+        assertEquals("Darbo dienomis", weekdaySummary((1..5).toSet()))
+        assertEquals("Kasdien", weekdaySummary((1..7).toSet()))
+        assertEquals("An 3, An 10, Pn 3", slotSummary(listOf("5:3", "2:10", "2:3")))
+    }
+
     @Test fun `counts use Lithuanian plural forms`() {
         assertEquals(listOf("1 a", "2 b", "10 c", "11 c", "21 a", "12 c", "22 b"), listOf(1, 2, 10, 11, 21, 12, 22).map { countLabel(it, "a", "b", "c") })
+    }
+
+    @Test fun `moving an event's start keeps its length within the day`() {
+        assertEquals("16:45", shiftEnd("15:10", "15:55", "16:00"))
+        assertEquals("23:59", shiftEnd("15:10", "15:55", "23:40"))
+        assertEquals("15:00", shiftEnd("15:10", "15:00", "14:00"))
     }
 }

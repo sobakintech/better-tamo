@@ -227,10 +227,28 @@ fun mondayOf(date: LocalDate): LocalDate = date.with(TemporalAdjusters.previousO
 
 val dayShort = listOf("Pr", "An", "Tr", "Kt", "Pn", "Št", "Sk")
 val dayLong = listOf("Pirmadienis", "Antradienis", "Trečiadienis", "Ketvirtadienis", "Penktadienis", "Šeštadienis", "Sekmadienis")
+fun weekdaySummary(days: Set<Int>): String = when {
+    days.size == 1 -> dayLong[days.first() - 1]
+    days == (1..7).toSet() -> "Kasdien"
+    days == (1..5).toSet() -> "Darbo dienomis"
+    else -> days.sorted().joinToString(", ") { dayShort[it - 1] }
+}
+
+fun slotSummary(slots: Collection<String>): String = slots.map { key -> key.split(":").let { it[0].toInt() to it[1].toInt() } }
+    .sortedWith(compareBy({ it.first }, { it.second })).joinToString(", ") { (day, slot) -> "${dayShort[day - 1]} $slot" }
+
 fun countLabel(count: Int, one: String, few: String, many: String) = "$count " + when {
     count % 10 == 1 && count % 100 != 11 -> one
     count % 10 in 2..9 && count % 100 !in 12..19 -> few
     else -> many
+}
+
+// Moving the start keeps the event's length, stopping at the end of the day.
+fun shiftEnd(start: String, end: String, newStart: String): String {
+    val length = ChronoUnit.MINUTES.between(LocalTime.parse(start), LocalTime.parse(end))
+    if (length <= 0) return end
+    val minutes = LocalTime.parse(newStart).toSecondOfDay() / 60 + length
+    return LocalTime.ofSecondOfDay(minutes.coerceAtMost(24 * 60 - 1L) * 60).toString()
 }
 
 private val dayAccusative = listOf("pirmadienį", "antradienį", "trečiadienį", "ketvirtadienį", "penktadienį", "šeštadienį", "sekmadienį")

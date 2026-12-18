@@ -568,92 +568,6 @@ fun LessonCard(title: String, description: String, custom: Boolean = false, star
 }
 
 @Composable
-internal fun PersonalizationScreen(state: PlannerState, onRule: (LessonRule) -> Unit, onNewRule: (String) -> Unit, onEvent: (String) -> Unit) {
-    val school = LocalSchoolData.current
-    val sources = school.lessons + state.ruleSources.map { it.lesson() }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
-            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(20.dp)) {
-                Row(Modifier.padding(18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Outlined.AutoFixHigh, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text("Pervadink pagal mokytoją arba pasirinktas savaitės pamokas. Pavadinimai pasikeis ir namų darbuose.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                }
-            }
-        }
-        item { SectionTitle("Pamokų pavadinimai", ruleCountLabel(state.rules.size)) }
-        items(state.rules.filter { rule -> sources.none { it.subjectId == rule.subjectId && it.canRename } }, key = { "saved-rule-${it.id}" }) { rule ->
-            Card(onClick = { onRule(rule) }, shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(rule.name, style = MaterialTheme.typography.titleMedium)
-                        Text(ruleSummary(rule, sources), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        sources.filter { it.canRename }.distinctBy { it.subjectId }.forEach { subject ->
-            val rules = state.rules.filter { it.subjectId == subject.subjectId }
-            if (rules.isNotEmpty()) {
-                item("subject-${subject.subjectId}") {
-                    Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(subject.subject, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
-                            rules.forEach { rule ->
-                                Surface(onClick = { onRule(rule) }, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-                                    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text(rule.name, style = MaterialTheme.typography.titleMedium)
-                                            Text(ruleSummary(rule, sources), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                        Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                            }
-                            TextButton(onClick = { onNewRule(subject.subjectId) }) {
-                                Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Pridėti pavadinimą")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        item {
-            var menu by remember { mutableStateOf(false) }
-            Box {
-                OutlinedButton(onClick = { menu = true }, enabled = sources.any { it.canRename }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Pervadinti kitą dalyką") }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    sources.filter { it.canRename }.distinctBy { it.subjectId }.sortedBy { it.subject }.forEach { lesson ->
-                        DropdownMenuItem(text = { Text(lesson.subject) }, onClick = { menu = false; onNewRule(lesson.subjectId) })
-                    }
-                }
-            }
-        }
-        item { SectionTitle("Mano įvykiai", "Kas savaitę") }
-        items(state.events, key = { "event-${it.id}" }) { event ->
-            LessonCard(event.title, event.weekdays.sorted().joinToString(" · ") { dayShort[it - 1] } + "  ${event.start}–${event.end}", custom = true) { onEvent(event.id) }
-        }
-        item {
-            OutlinedButton(onClick = { onEvent("new") }, modifier = Modifier.fillMaxWidth().testTag("add-event")) { Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Pridėti savo įvykį") }
-        }
-    }
-}
-
-fun ruleSummary(rule: LessonRule, lessons: List<Lesson>): String = when (rule.mode) {
-    MatchMode.TEACHER -> lessons.firstOrNull { it.teacherId == rule.teacherId }?.teacher ?: "Pagal mokytoją"
-    MatchMode.SLOTS -> rule.slots.sorted().joinToString(" · ") { slot ->
-        val parts = slot.split(":")
-        "${dayShort[parts[0].toInt() - 1]} ${parts[1]}"
-    }
-}
-
-private fun ruleCountLabel(count: Int) = "$count " + when {
-    count % 10 == 1 && count % 100 != 11 -> "taisyklė"
-    count % 10 in 2..9 && count % 100 !in 12..19 -> "taisyklės"
-    else -> "taisyklių"
-}
-
-@Composable
 fun SmallTag(text: String, background: androidx.compose.ui.graphics.Color, foreground: androidx.compose.ui.graphics.Color) {
     Surface(color = background, contentColor = foreground, shape = RoundedCornerShape(6.dp)) {
         Text(text, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
@@ -665,14 +579,6 @@ fun DetailRow(icon: ImageVector, text: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun SectionTitle(title: String, caption: String) {
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        Text(caption, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
