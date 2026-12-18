@@ -36,6 +36,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.emptyFlow
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -49,6 +52,15 @@ fun RefreshOnResume(key: Any?, refresh: () -> Unit) {
     }
 }
 
+val LocalTabReselect = staticCompositionLocalOf<Flow<Unit>> { emptyFlow() }
+
+@Composable
+fun OnTabReselect(action: suspend () -> Unit) {
+    val taps = LocalTabReselect.current
+    val current by rememberUpdatedState(action)
+    LaunchedEffect(taps) { taps.collectLatest { current() } }
+}
+
 @Composable
 fun readComplete(channel: String, identity: String = channel): Boolean {
     val vm = LocalPlanner.current
@@ -59,13 +71,13 @@ fun readComplete(channel: String, identity: String = channel): Boolean {
 }
 
 @Composable
-fun MonthNavigation(month: YearMonth, select: (YearMonth) -> Unit, refresh: () -> Unit, refreshLabel: String) {
+fun MonthNavigation(month: YearMonth, select: (YearMonth) -> Unit, refresh: () -> Unit, refreshLabel: String, latest: YearMonth? = null) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = { select(month.minusMonths(1)) }) { Icon(Icons.Outlined.ChevronLeft, "Ankstesnis mėnuo") }
         Text(month.format(DateTimeFormatter.ofPattern("yyyy LLLL", Locale.forLanguageTag("lt"))),
             Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall, maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        IconButton(onClick = { select(month.plusMonths(1)) }) { Icon(Icons.Outlined.ChevronRight, "Kitas mėnuo") }
+        IconButton(onClick = { select(month.plusMonths(1)) }, enabled = latest == null || month < latest) { Icon(Icons.Outlined.ChevronRight, "Kitas mėnuo") }
         IconButton(onClick = { select(YearMonth.now()) }, enabled = month != YearMonth.now()) { Icon(Icons.Outlined.Today, "Šis mėnuo") }
         IconButton(onClick = refresh) { Icon(Icons.Outlined.Refresh, refreshLabel) }
     }

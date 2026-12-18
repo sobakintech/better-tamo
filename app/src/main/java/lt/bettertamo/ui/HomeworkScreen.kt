@@ -11,6 +11,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -27,6 +30,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import lt.bettertamo.data.*
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -39,9 +43,10 @@ fun HomeworkScreen(state: PlannerState, toggle: (Homework) -> Unit) {
     val errors by vm.readErrors.collectAsStateWithLifecycle()
     var past by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    var filter by rememberSaveable { mutableIntStateOf(0) }
     val feed by vm.feed.collectAsStateWithLifecycle()
     val canTick = vm.session.collectAsStateWithLifecycle().value?.canTickHomework == true
+    val pager = rememberPagerState { if (canTick) 3 else 1 }
+    val scope = rememberCoroutineScope()
     RefreshOnResume(past) { vm.loadHomework(past); vm.loadFeed() }
     val today = LocalDate.now()
     val from = if (past) today.minusDays(30) else today
@@ -50,7 +55,6 @@ fun HomeworkScreen(state: PlannerState, toggle: (Homework) -> Unit) {
     val complete = readComplete("homework", "$from:$to")
     val allWork = if (loaded) school.homework else emptyList()
     val done = allWork.count { it.completed }
-    val work = allWork.filter { when (if (canTick) filter else 0) { 1 -> !it.completed; 2 -> it.completed; else -> true } }
     Column(Modifier.fillMaxSize()) {
         Surface(color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
             Column {
@@ -85,7 +89,7 @@ fun HomeworkScreen(state: PlannerState, toggle: (Homework) -> Unit) {
                         ProfileButton()
                     }
                 }
-                if (canTick) HeaderFilters(listOf("Visi" to allWork.size, "Neatlikti" to allWork.size - done, "Atlikti" to done).map { (label, count) -> label to count.takeIf { loaded } }, filter) { filter = it }
+                if (canTick) HeaderFilters(listOf("Visi" to allWork.size, "Neatlikti" to allWork.size - done, "Atlikti" to done).map { (label, count) -> label to count.takeIf { loaded } }, pager.targetPage) { scope.launch { pager.animateScrollToPage(it) } }
             }
         }
         if ("homework" in errors) ReadStatus("homework", showProgress = false) { vm.loadHomework(past, true) }
@@ -94,21 +98,26 @@ fun HomeworkScreen(state: PlannerState, toggle: (Homework) -> Unit) {
             onRefresh = { vm.loadHomework(past, true); vm.loadFeed(true) },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
-            LazyColumn(modifier = Modifier.fillMaxSize().semantics {
-                customActions = listOf(CustomAccessibilityAction("Atnaujinti namų darbus") {
-                    if ("homework" in loading) false else { vm.loadHomework(past, true); true }
-                })
-            }, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (complete && work.isEmpty()) item {
-                    EmptyPanel(Icons.Outlined.TaskAlt, when (filter) { 1 -> "Viskas atlikta"; 2 -> "Atliktų darbų nėra"; else -> "Namų darbų nėra" },
-                        when { allWork.isEmpty() -> "Pasirinktu laikotarpiu užduočių nėra."; filter == 1 -> "Visos šio laikotarpio užduotys pažymėtos atliktomis."; else -> "Atliktą užduotį pažymėk varnele." })
-                }
-                work.groupBy { it.dueDate!! }.toSortedMap(if (past) reverseOrder() else naturalOrder()).forEach { (date, entries) ->
-                    item("day-$date") { DayHeading(date) }
-                    items(entries, key = { it.id }) { homework ->
-                        val lesson = school.origin(homework.lessonId)
-                        val subject = lesson?.let { resolveSubject(it, state.rules).name } ?: homework.subject
-                        HomeworkCard(homework, subject, lesson?.teacher.orEmpty(), homework.assignedLabel(feed, today), homework.completed, if (canTick) ({ toggle(homework) }) else null)
+            HorizontalPager(pager, Modifier.fillMaxSize(), pageSpacing = 16.dp, userScrollEnabled = canTick, verticalAlignment = Alignment.Top) { filter ->
+                val work = allWork.filter { when (filter) { 1 -> !it.completed; 2 -> it.completed; else -> true } }
+                val list = rememberLazyListState()
+                OnTabReselect { list.animateScrollToItem(0) }
+                LazyColumn(modifier = Modifier.fillMaxSize().semantics {
+                    customActions = listOf(CustomAccessibilityAction("Atnaujinti namų darbus") {
+                        if ("homework" in loading) false else { vm.loadHomework(past, true); true }
+                    })
+                }, state = list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (complete && work.isEmpty()) item {
+                        EmptyPanel(Icons.Outlined.TaskAlt, when (filter) { 1 -> "Viskas atlikta"; 2 -> "Atliktų darbų nėra"; else -> "Namų darbų nėra" },
+                            when { allWork.isEmpty() -> "Pasirinktu laikotarpiu užduočių nėra."; filter == 1 -> "Visos šio laikotarpio užduotys pažymėtos atliktomis."; else -> "Atliktą užduotį pažymėk varnele." })
+                    }
+                    work.groupBy { it.dueDate!! }.toSortedMap(if (past) reverseOrder() else naturalOrder()).forEach { (date, entries) ->
+                        item("day-$date") { DayHeading(date) }
+                        items(entries, key = { it.id }) { homework ->
+                            val lesson = school.origin(homework.lessonId)
+                            val subject = lesson?.let { resolveSubject(it, state.rules).name } ?: homework.subject
+                            HomeworkCard(homework, subject, lesson?.teacher.orEmpty(), homework.assignedLabel(feed, today), homework.completed, if (canTick) ({ toggle(homework) }) else null)
+                        }
                     }
                 }
             }

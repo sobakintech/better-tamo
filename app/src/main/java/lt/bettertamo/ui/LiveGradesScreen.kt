@@ -2,10 +2,13 @@
 
 package lt.bettertamo.ui
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -24,40 +27,58 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import lt.bettertamo.data.*
 import java.time.YearMonth
 import kotlin.math.roundToInt
 
 @Composable
 fun LiveGradesScreen(openSubject: (String) -> Unit, openEntry: (DiaryEntry) -> Unit) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val vm = LocalPlanner.current
+    val scope = rememberCoroutineScope()
+    val latest = YearMonth.now()
+    // Months up to the current one, then Dalykai, so a swipe past the current month opens the subjects.
+    val lastDiaryPage = monthPage(latest)
+    val subjectsPage = lastDiaryPage + 1
+    val pager = rememberPagerState(initialPage = lastDiaryPage) { subjectsPage + 1 }
+    var diaryPage by rememberSaveable { mutableIntStateOf(lastDiaryPage) }
+    if (pager.settledPage < subjectsPage) diaryPage = pager.settledPage
+    val onSubjects = pager.targetPage == subjectsPage
+    val month = monthEpoch.plusMonths(diaryPage.toLong())
+    RefreshOnResume(month) { vm.loadDiary(month) }
+    fun show(page: Int) { scope.launch { pager.animateScrollToPage(page) } }
     Column {
         ScreenHeader("Pažymiai") {
-            PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.primaryContainer) {
-                Tab(tab == 0, { tab = 0 }, text = { Text("Dienynas") })
-                Tab(tab == 1, { tab = 1 }, text = { Text("Dalykai") })
+            PrimaryTabRow(selectedTabIndex = if (onSubjects) 1 else 0, containerColor = MaterialTheme.colorScheme.primaryContainer) {
+                Tab(!onSubjects, { if (onSubjects) show(diaryPage) }, text = { Text("Dienynas") })
+                Tab(onSubjects, { show(subjectsPage) }, text = { Text("Dalykai") })
             }
         }
-        if (tab == 0) DiaryTab(openEntry) else SubjectsOverview(openSubject)
+        Crossfade(onSubjects, label = "gradesPeriod") { subjects ->
+            if (subjects) PeriodSelector()
+            else {
+                val shown = if (onSubjects) month else monthEpoch.plusMonths(pager.targetPage.toLong())
+                MonthNavigation(shown, { show(monthPage(it)) }, { vm.loadDiary(month, true) }, "Atnaujinti pažymius", latest)
+            }
+        }
+        HorizontalPager(pager, Modifier.weight(1f), pageSpacing = 16.dp) { page ->
+            if (page >= subjectsPage) SubjectsOverview(openSubject) else DiaryMonth(monthEpoch.plusMonths(page.toLong()), openEntry)
+        }
     }
 }
 
 @Composable
-private fun DiaryTab(openEntry: (DiaryEntry) -> Unit) {
+private fun DiaryMonth(month: YearMonth, openEntry: (DiaryEntry) -> Unit) {
     val vm = LocalPlanner.current
     val school = LocalSchoolData.current
     val loading by vm.loading.collectAsStateWithLifecycle()
-    var monthText by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
-    val month = YearMonth.parse(monthText)
-    RefreshOnResume(month) { vm.loadDiary(month) }
     val rules = vm.state.collectAsStateWithLifecycle().value?.rules.orEmpty()
     val yearLessons by vm.yearLessons.collectAsStateWithLifecycle()
     RefreshOnResume(rules.isNotEmpty()) { if (rules.isNotEmpty()) vm.loadYearLessons() }
-    val diary = school.diary.filter { YearMonth.from(it.date) == month }
+    val diary = remember(school.diary, month) { school.diary.filter { YearMonth.from(it.date) == month } }
     val names = remember(diary, school.lessons, yearLessons, rules) { entryLessonNames(diary, school.lessons, yearLessons, rules) }
     val complete = readComplete("diary", month.toString())
     Column(Modifier.fillMaxSize()) {
-        MonthNavigation(month, { monthText = it.toString() }, { vm.loadDiary(month, true) }, "Atnaujinti pažymius")
         ReadStatus("diary", showProgress = false) { vm.loadDiary(month, true) }
         PullToRefreshBox(isRefreshing = "diary" in loading, onRefresh = { vm.loadDiary(month, true) }, modifier = Modifier.weight(1f).fillMaxWidth()) {
             DiaryList(month, diary, names, complete, openEntry)
@@ -68,6 +89,7 @@ private fun DiaryTab(openEntry: (DiaryEntry) -> Unit) {
 @Composable
 internal fun DiaryList(month: YearMonth, diary: List<DiaryEntry>, names: Map<String, String>, complete: Boolean, openEntry: (DiaryEntry) -> Unit) {
     val listState = rememberSaveable(month, saver = LazyListState.Saver) { LazyListState() }
+    OnTabReselect { listState.animateScrollToItem(0) }
     LazyColumn(Modifier.fillMaxSize().testTag("diary-list"), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         listTopAnchor()
         diary.groupBy { it.date }.toSortedMap(reverseOrder()).forEach { (date, entries) ->

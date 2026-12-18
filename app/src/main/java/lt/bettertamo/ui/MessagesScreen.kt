@@ -115,6 +115,7 @@ fun MessagesScreen(open: (String) -> Unit) {
     val shown = messages.takeIf { loaded["messages"] == identity }.orEmpty()
     val complete = readComplete("messages", identity)
     val list = rememberLazyListState()
+    OnTabReselect { list.animateScrollToItem(0) }
     val nearEnd by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= list.layoutInfo.totalItemsCount - 5 } == true } }
     LaunchedEffect(nearEnd, shown.size) { if (nearEnd && shown.isNotEmpty() && !end) vm.loadMoreMessages() }
     val selected = shown.filter { it.sid in selectedSids }

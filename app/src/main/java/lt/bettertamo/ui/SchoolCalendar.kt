@@ -121,9 +121,9 @@ private fun DayDots(dots: List<Color>, modifier: Modifier = Modifier) {
     }
 }
 
-private val monthEpoch = YearMonth.of(2000, 1)
+internal val monthEpoch = YearMonth.of(2000, 1)
 private val MONTH_PAGES = monthEpoch.until(YearMonth.of(2100, 1), java.time.temporal.ChronoUnit.MONTHS).toInt()
-private fun monthPage(month: YearMonth) = monthEpoch.until(month, java.time.temporal.ChronoUnit.MONTHS).toInt().coerceIn(0, MONTH_PAGES - 1)
+internal fun monthPage(month: YearMonth) = monthEpoch.until(month, java.time.temporal.ChronoUnit.MONTHS).toInt().coerceIn(0, MONTH_PAGES - 1)
 
 @Composable
 fun SchoolCalendarPanel(month: YearMonth, date: LocalDate, onDate: (LocalDate) -> Unit, onMonth: (YearMonth) -> Unit, onDismiss: () -> Unit) {

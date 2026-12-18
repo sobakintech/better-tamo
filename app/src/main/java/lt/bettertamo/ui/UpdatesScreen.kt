@@ -6,6 +6,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
@@ -23,6 +26,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import lt.bettertamo.data.DiaryEntry
 import lt.bettertamo.data.DiaryKind
 import lt.bettertamo.data.NoticeKind
@@ -43,45 +47,52 @@ fun EventsScreen(openEntry: (DiaryEntry) -> Unit) {
     val loaded by vm.loadedRequests.collectAsStateWithLifecycle()
     val loading by vm.loading.collectAsStateWithLifecycle()
     val errors by vm.readErrors.collectAsStateWithLifecycle()
-    var filter by rememberSaveable { mutableIntStateOf(0) }
+    val pager = rememberPagerState { 4 }
+    val scope = rememberCoroutineScope()
     var monthText by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
     val month = YearMonth.parse(monthText)
-    val remarkView = filter == 3
     RefreshOnResume(Unit) { vm.loadFeed() }
-    if (remarkView) RefreshOnResume(month) { vm.loadRemarks(month) }
+    if (pager.settledPage == 3) RefreshOnResume(month) { vm.loadRemarks(month) }
     val remarksReady = loaded["remarks"] == month.toString()
     val remarksUnavailable = "remarks" in errors && !remarksReady
-    val items = when (filter) {
-        1 -> feed.filter { it.kind == NoticeKind.GRADE || it.kind == NoticeKind.FORMATIVE }
-        2 -> feed.filter { it.kind == NoticeKind.HOMEWORK }
-        3 -> if (remarksUnavailable) feed.filter { it.kind in remarkKinds } else remarks.takeIf { remarksReady }.orEmpty()
-        else -> feed
-    }
-    val channel = if (remarkView) "remarks" else "feed"
-    val complete = if (remarkView) remarksReady && "remarks" !in loading else loaded["feed"] == "feed" && "feed" !in loading
-    fun refresh() = if (remarkView) vm.loadRemarks(month, true) else vm.loadFeed(true)
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Naujausi įvykiai") {
-            HeaderFilters(listOf("Visi", "Pažymiai", "Namų darbai", "Pastabos").map { it to null }, filter) { filter = it }
+            HeaderFilters(listOf("Visi", "Pažymiai", "Namų darbai", "Pastabos").map { it to null }, pager.targetPage) { scope.launch { pager.animateScrollToPage(it) } }
         }
-        if (remarkView) MonthNavigation(month, { monthText = it.toString() }, { vm.loadRemarks(month, true) }, "Atnaujinti pastabas")
-        ReadStatus(channel, showProgress = false) { refresh() }
-        PullToRefreshBox(isRefreshing = channel in loading, onRefresh = { refresh() }, modifier = Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(Modifier.fillMaxSize().semantics {
-                customActions = listOf(CustomAccessibilityAction("Atnaujinti įvykius") { refresh(); true })
-            }, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listTopAnchor()
-                items.groupBy { it.date }.entries.sortedByDescending { it.key }.forEach { (date, entries) ->
-                    if (date != null) item("day-$date") { DayHeading(date) }
-                    items(entries, key = { it.id }) { notice -> NoticeRow(notice, onClick = notice.diaryEntry()?.let { entry -> { openEntry(entry) } }) }
-                }
-                if (items.isEmpty() && complete) item {
-                    EmptyPanel(Icons.Outlined.NotificationsNone, "Įrašų nėra", when (filter) {
-                        1 -> "Naujausių pažymių nėra."
-                        2 -> "Naujų namų darbų nėra."
-                        3 -> "Šį mėnesį pagyrimų ir pastabų nėra."
-                        else -> "Naujausių įvykių sąrašas tuščias."
-                    })
+        HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), pageSpacing = 16.dp) { filter ->
+            val remarkView = filter == 3
+            val items = when (filter) {
+                1 -> feed.filter { it.kind == NoticeKind.GRADE || it.kind == NoticeKind.FORMATIVE }
+                2 -> feed.filter { it.kind == NoticeKind.HOMEWORK }
+                3 -> if (remarksUnavailable) feed.filter { it.kind in remarkKinds } else remarks.takeIf { remarksReady }.orEmpty()
+                else -> feed
+            }
+            val channel = if (remarkView) "remarks" else "feed"
+            val complete = if (remarkView) remarksReady && "remarks" !in loading else loaded["feed"] == "feed" && "feed" !in loading
+            fun refresh() = if (remarkView) vm.loadRemarks(month, true) else vm.loadFeed(true)
+            val list = rememberLazyListState()
+            OnTabReselect { list.animateScrollToItem(0) }
+            Column(Modifier.fillMaxSize()) {
+                if (remarkView) MonthNavigation(month, { monthText = it.toString() }, { vm.loadRemarks(month, true) }, "Atnaujinti pastabas")
+                ReadStatus(channel, showProgress = false) { refresh() }
+                PullToRefreshBox(isRefreshing = channel in loading, onRefresh = { refresh() }, modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    LazyColumn(Modifier.fillMaxSize().semantics {
+                        customActions = listOf(CustomAccessibilityAction("Atnaujinti įvykius") { refresh(); true })
+                    }, state = list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listTopAnchor()
+                        items.groupBy { it.date }.entries.sortedByDescending { it.key }.forEach { (date, entries) ->
+                            if (date != null) item("day-$date") { DayHeading(date) }
+                            items(entries, key = { it.id }) { notice -> NoticeRow(notice, onClick = notice.diaryEntry()?.let { entry -> { openEntry(entry) } }) }
+                        }
+                        if (items.isEmpty() && complete) item {
+                            EmptyPanel(Icons.Outlined.NotificationsNone, "Įrašų nėra", when (filter) {
+                                1 -> "Naujausių pažymių nėra."
+                                2 -> "Naujų namų darbų nėra."
+                                3 -> "Šį mėnesį pagyrimų ir pastabų nėra."
+                                else -> "Naujausių įvykių sąrašas tuščias."
+                            })
+                        }
+                    }
                 }
             }
         }

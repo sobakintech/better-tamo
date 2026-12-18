@@ -6,6 +6,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
@@ -38,10 +41,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -52,6 +61,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.net.toUri
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
@@ -134,6 +144,9 @@ private fun PlannerContent(state: PlannerState, vm: PlannerViewModel) {
     var pageStack by rememberSaveable { mutableStateOf("") }
     var returnTo by rememberSaveable { mutableStateOf<Triple<Int, String, String>?>(null) }
     var pendingEntry by remember { mutableStateOf<DiaryEntry?>(null) }
+    var calendarOpen by rememberSaveable { mutableStateOf(false) }
+    var calendarMonth by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
+    val tabReselect = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     val tabState = rememberSaveableStateHolder()
     val pages = pageStack.split("\n").filter { it.isNotEmpty() }
     val page = pages.lastOrNull()
@@ -169,9 +182,22 @@ private fun PlannerContent(state: PlannerState, vm: PlannerViewModel) {
         returnTo = null; pendingEntry = null
         tab = index; pageStack = ""
     }
+    fun tapTab(index: Int) {
+        val reselected = index == tab && page == null
+        selectTab(index)
+        if (reselected) tabReselect.tryEmit(Unit)
+    }
+    fun openCalendar(date: LocalDate) {
+        calendarMonth = YearMonth.from(date).toString()
+        calendarOpen = true
+    }
+    @Composable
+    fun tabModifier(index: Int) = Modifier.testTag("tab-$index").let {
+        if (index == 0) it.onLongPress("Atidaryti kalendorių") { selectTab(0); openCalendar(day) } else it
+    }
     fun jumpToDay(date: LocalDate) {
         returnTo = Triple(tab, pageStack, selectedDate)
-        selectedDate = date.toString(); tab = 0; pageStack = ""
+        selectedDate = date.toString(); tab = 0; pageStack = ""; calendarOpen = false
     }
     fun openEntry(entry: DiaryEntry) {
         pendingEntry = entry
@@ -203,8 +229,8 @@ private fun PlannerContent(state: PlannerState, vm: PlannerViewModel) {
             if (!wideNavigation) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                 titles.indices.forEach { index ->
                     NavigationBarItem(
-                        modifier = Modifier.testTag("tab-$index"),
-                        selected = tab == index, onClick = { selectTab(index) },
+                        modifier = tabModifier(index),
+                        selected = tab == index, onClick = { tapTab(index) },
                         icon = { TabIcon(icons[index], if (index == 3) unread else 0) },
                         label = { Text(titles[index], maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp)) },
                         colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer),
@@ -217,13 +243,13 @@ private fun PlannerContent(state: PlannerState, vm: PlannerViewModel) {
             if (wideNavigation) NavigationRail(Modifier.fillMaxHeight().verticalScroll(rememberScrollState()), containerColor = MaterialTheme.colorScheme.surfaceContainer, windowInsets = WindowInsets(0)) {
                 titles.indices.forEach { index ->
                     NavigationRailItem(selected = tab == index,
-                        onClick = { selectTab(index) },
-                        icon = { TabIcon(icons[index], if (index == 3) unread else 0) }, label = { Text(titles[index]) }, modifier = Modifier.testTag("tab-$index"))
+                        onClick = { tapTab(index) },
+                        icon = { TabIcon(icons[index], if (index == 3) unread else 0) }, label = { Text(titles[index]) }, modifier = tabModifier(index))
                 }
             }
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
                 Box(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
-                    CompositionLocalProvider(LocalOpenMore provides { open("more") }) {
+                    CompositionLocalProvider(LocalOpenMore provides { open("more") }, LocalTabReselect provides tabReselect) {
                         when {
                             page == "more" -> MoreScreen(::closePage, ::open)
                             page == "personalization" -> Column {
@@ -247,7 +273,8 @@ private fun PlannerContent(state: PlannerState, vm: PlannerViewModel) {
                             }
                             else -> tabState.SaveableStateProvider(tab) {
                                 when (tab) {
-                                    0 -> TimetableScreen(day, state, { selectedDate = it.toString(); pendingEntry = null }, { lessonSheet = it }, { eventDetail = it }, { gap -> eventGap = "${gap.start}|${gap.end}|${gap.slot ?: 0}"; editingEvent = "new" })
+                                    0 -> TimetableScreen(day, state, { selectedDate = it.toString(); pendingEntry = null }, { lessonSheet = it }, { eventDetail = it }, { gap -> eventGap = "${gap.start}|${gap.end}|${gap.slot ?: 0}"; editingEvent = "new" },
+                                        calendarMonth = YearMonth.parse(calendarMonth).takeIf { calendarOpen }, openCalendar = ::openCalendar, closeCalendar = { calendarOpen = false })
                                     1 -> HomeworkScreen(state, vm::toggleHomework)
                                     2 -> EventsScreen(::openEntry)
                                     3 -> MessagesScreen(::open)
@@ -311,20 +338,48 @@ private fun TabIcon(icon: ImageVector, count: Int) {
 }
 
 @Composable
-private fun TimetableScreen(date: LocalDate, state: PlannerState, selectDate: (LocalDate) -> Unit, openLesson: (String) -> Unit, openEvent: (String) -> Unit, addLesson: (Gap) -> Unit) {
+internal fun Modifier.onLongPress(label: String, action: () -> Unit): Modifier {
+    val current by rememberUpdatedState(action)
+    val haptics = LocalHapticFeedback.current
+    return semantics { onLongClick(label) { current(); true } }.pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val held = try {
+                withTimeout(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation(PointerEventPass.Initial) }
+                false
+            } catch (_: PointerEventTimeoutCancellationException) {
+                true
+            }
+            if (held) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                current()
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimetableScreen(date: LocalDate, state: PlannerState, selectDate: (LocalDate) -> Unit, openLesson: (String) -> Unit, openEvent: (String) -> Unit, addLesson: (Gap) -> Unit,
+    calendarMonth: YearMonth?, openCalendar: (LocalDate) -> Unit, closeCalendar: () -> Unit) {
     val school = LocalSchoolData.current
     val vm = LocalPlanner.current
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    var monthText by rememberSaveable(date.toString()) { mutableStateOf(YearMonth.from(date).toString()) }
-    val month = YearMonth.parse(monthText)
-    RefreshOnResume(if (expanded) month else YearMonth.from(date)) { vm.loadMonth(if (expanded) month else YearMonth.from(date)) }
+    val expanded = calendarMonth != null
+    var panelMonth by remember { mutableStateOf(calendarMonth ?: YearMonth.from(date)) }
+    if (calendarMonth != null) panelMonth = calendarMonth
+    val loadedMonth = calendarMonth ?: YearMonth.from(date)
+    RefreshOnResume(loadedMonth) { vm.loadMonth(loadedMonth) }
     RefreshOnResume(mondayOf(date)) { vm.loadWeek(date) }
-    BackHandler(expanded) { expanded = false }
+    BackHandler(expanded) { closeCalendar() }
+    OnTabReselect { closeCalendar(); selectDate(LocalDate.now()) }
     val loading by vm.loading.collectAsStateWithLifecycle()
     val readErrors by vm.readErrors.collectAsStateWithLifecycle()
     fun chooseDate(day: LocalDate) {
         selectDate(day)
-        expanded = false
+        closeCalendar()
     }
     val pager = rememberPagerState(initialPage = dayPage(date)) { DAY_PAGES }
     val currentDate by rememberUpdatedState(date)
@@ -350,7 +405,7 @@ private fun TimetableScreen(date: LocalDate, state: PlannerState, selectDate: (L
         Column {
             Surface(color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
                 Column {
-                    TimetableMonthHeader(YearMonth.from(shownDate), false, { monthText = YearMonth.from(shownDate).toString(); expanded = true }, { selectDate(shownDate.minusWeeks(1)) }, { selectDate(shownDate.plusWeeks(1)) }, { selectDate(LocalDate.now()) }, showToday = shownDate != LocalDate.now()) { KeepScreenOnButton(); ProfileButton() }
+                    TimetableMonthHeader(YearMonth.from(shownDate), false, { openCalendar(shownDate) }, { selectDate(shownDate.minusWeeks(1)) }, { selectDate(shownDate.plusWeeks(1)) }, { selectDate(LocalDate.now()) }, showToday = shownDate != LocalDate.now()) { KeepScreenOnButton(); ProfileButton() }
                     TimetableWeekStrip(shownDate, selectDate)
                 }
             }
@@ -370,7 +425,7 @@ private fun TimetableScreen(date: LocalDate, state: PlannerState, selectDate: (L
                 ) {
                     if ("icon_birthday" in school.dayIcons[day].orEmpty() && schoolEvents.none { it.title.contains("gimtadien", ignoreCase = true) }) item("birthday") { BirthdayCard() }
                     if (schoolEvents.isNotEmpty()) {
-                        items(schoolEvents, key = { it.id }) { event -> SchoolEventCard(event) { expanded = true } }
+                        items(schoolEvents, key = { it.id }) { event -> SchoolEventCard(event) { openCalendar(day) } }
                     }
                     if (weekComplete && lessons.isEmpty() && events.isEmpty() && schoolEvents.isEmpty()) item { EmptyPanel(Icons.Outlined.WbSunny, if (day.dayOfWeek.value >= 6) "Savaitgalis" else "Laisva diena", "Šią dieną pamokų nėra.") }
                     items(entries, key = { it.key }) { entry ->
@@ -391,11 +446,11 @@ private fun TimetableScreen(date: LocalDate, state: PlannerState, selectDate: (L
             }
         }
         AnimatedVisibility(visible = expanded, enter = fadeIn(), exit = fadeOut()) {
-            Box(Modifier.fillMaxSize().testTag("calendar-scrim").background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)).clickable(onClickLabel = "Uždaryti kalendorių") { expanded = false })
+            Box(Modifier.fillMaxSize().testTag("calendar-scrim").background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)).clickable(onClickLabel = "Uždaryti kalendorių") { closeCalendar() })
         }
         AnimatedVisibility(visible = expanded, enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(), exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()) {
             Surface(modifier = Modifier.fillMaxWidth().heightIn(max = panelHeight), shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp), color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer, shadowElevation = 8.dp) {
-                SchoolCalendarPanel(month, date, ::chooseDate, { monthText = it.toString() }) { expanded = false }
+                SchoolCalendarPanel(panelMonth, date, ::chooseDate, { if (expanded) openCalendar(it.atDay(1)) }, closeCalendar)
             }
         }
     }
@@ -411,6 +466,7 @@ internal data class ListMarker(val from: Any, val to: Any, val fraction: Float)
 @Composable
 internal fun TimetableList(isRefreshing: Boolean, onRefresh: () -> Unit, marker: ListMarker? = null, content: LazyListScope.() -> Unit) {
     val state = rememberLazyListState()
+    OnTabReselect { state.animateScrollToItem(0) }
     val markerColor = MaterialTheme.colorScheme.primary
     PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
         LazyColumn(

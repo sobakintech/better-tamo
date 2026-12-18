@@ -8,7 +8,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -86,6 +90,22 @@ class PlannerInteractionTest {
         val september = october.minusMonths(1)
         compose.runOnIdle { month = september; diary = entries(september, 1..30) }
         compose.onNodeWithText("09.30", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun holdingATabRunsOnlyTheHoldAction() {
+        var taps = 0
+        var holds = 0
+        compose.setContent {
+            BetterTamoTheme {
+                NavigationBar {
+                    NavigationBarItem(selected = true, onClick = { taps++ }, icon = {}, label = { Text("Tvarkaraštis") }, modifier = Modifier.testTag("tab").onLongPress("Atidaryti kalendorių") { holds++ })
+                }
+            }
+        }
+        compose.onNodeWithTag("tab").performTouchInput { longClick() }
+        compose.runOnIdle { assertEquals(0 to 1, taps to holds) }
+        compose.onNodeWithTag("tab").performTouchInput { click() }
+        compose.runOnIdle { assertEquals(1 to 1, taps to holds) }
     }
 
     @Test fun emptyEventCannotSaveAndNewEventRemainsRecurring() {
